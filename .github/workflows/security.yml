@@ -1,0 +1,29 @@
+name: Security checks
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main, 'security/**']
+  schedule:
+    - cron: '19 1 * * 2'
+permissions:
+  contents: read
+jobs:
+  verify:
+    name: Kitchen security
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm install -g pnpm@11.25.0 --ignore-scripts
+      - run: pnpm install --ignore-scripts --frozen-lockfile
+      - run: pnpm audit --audit-level high
+      - run: node scripts/check-secrets.mjs
+      - run: node --test --test-isolation=none tests/api.test.mjs tests/auth-client.test.mjs tests/database.test.mjs tests/deletion-edge.test.mjs tests/security.test.mjs tests/service-worker.test.mjs tests/storage.test.mjs
+      - run: node scripts/build.mjs

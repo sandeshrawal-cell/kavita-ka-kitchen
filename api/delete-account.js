@@ -1,8 +1,10 @@
 import {browserSafeKey} from './config.js';
+import {limited} from '../src/request-limit.js';
 export default async function handler(req,res){
  res.setHeader('Cache-Control','no-store');
  if(req.method!=='POST'){res.setHeader('Allow','POST');return res.status(405).json({error:'POST required.'});}
  if(!process.env.APP_ORIGIN||req.headers.origin!==process.env.APP_ORIGIN)return res.status(403).json({error:'Request origin is not allowed.'});
+ if(limited(req,res,10))return;
  if(!String(req.headers['content-type']||'').startsWith('application/json')||req.body?.confirmation!=='DELETE')return res.status(400).json({error:'Type DELETE to confirm.'});
  const authorization=req.headers.authorization||'';if(!/^Bearer [A-Za-z0-9_.-]+$/.test(authorization))return res.status(401).json({error:'Sign in again to delete your account.'});
  if(process.env.ACCOUNT_DELETION_BACKEND==='supabase'){

@@ -1,3 +1,18 @@
+export function newPasswordHint(locale='en'){
+ return ({
+  en:'Use at least 15 characters. Try a phrase with several unrelated words.',
+  hi:'कम से कम 15 अक्षर रखें। कई अलग-अलग शब्दों को मिलाकर पासवर्ड बनाएँ।',
+  gu:'ઓછામાં ઓછા 15 અક્ષરો રાખો. જુદા જુદા શબ્દો જોડીને પાસવર્ડ બનાવો.'
+ })[locale.split('-')[0]]||newPasswordHint('en');
+}
+export function validateNewPassword(password,email='',locale='en'){
+ const value=password.trim().toLowerCase();
+ if([...value].length<15 || value===email.trim().toLowerCase() ||
+    /^(.{1,8})\1+$/u.test(value) || /^(password|1234567890|kavitakakitchen)[\d!@#$%]*$/.test(value)){
+  throw new Error(newPasswordHint(locale));
+ }
+}
+
 // Keep network outages distinct from rejected credentials. Never imply a reset
 // email was sent when the authentication service could not be reached.
 export function authErrorMessage(error,locale='en'){
