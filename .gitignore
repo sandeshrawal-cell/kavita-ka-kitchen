@@ -6,3 +6,14 @@ dist/
 .vercel/
 test-artifacts/
 *.log
+*.key
+*.pem
+*.pfx
+*.p12
+*.dump
+*.bak
+*.gpg
+*.sqlite
+*.db
+*.bundle
+my-kitchen-*.json

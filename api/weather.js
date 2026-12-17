@@ -1,4 +1,7 @@
+import {limited} from '../src/request-limit.js';
 export default async function handler(req, res) {
+  if(req.method!=='GET')return res.status(405).json({error:'GET required.'});
+  if(limited(req,res,60))return;
   res.setHeader('Cache-Control', 'private, max-age=600');
   const lat = Number(req.query.lat);
   const lon = Number(req.query.lon);
