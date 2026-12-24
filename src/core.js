@@ -1,4 +1,4 @@
-export const VERSION = '3.2.3';
+export const VERSION = '4.0.0';
 export const MODES = {home:'Home Kitchen',office:'Corporate / Office',factory:'Factory / Canteen',event:'Wedding / Event'};
 export const MEALS = ['Breakfast','Lunch','Dinner'];
 export const CATEGORIES = ['Breakfast','Lunch','Dinner','Snacks','Street Food','Sabzi/Curries','Dal/Legumes','Rice','Breads','One-Pot Meals','Soups','Salads','Chaats','Sandwiches','Wraps','Desserts','Indian Sweets','Cakes & Bakes','Shakes','Smoothies','Juices','Mocktails','Coffee','Tea','Hot Drinks','Cold Drinks','Kids Meals','Lunchbox','Quick Meals','High Protein Vegetarian','Light Meals','Jain','No Onion-Garlic','Vrat/Fasting','Guest Menus','Party Food','Festival Food','Leftover Recipes'];
@@ -15,9 +15,68 @@ const ALIASES = {aloo:'potato',batata:'potato',bateta:'potato',pyaz:'onion',pyaa
 export const ingredientKey = n => ALIASES[norm(n)] || norm(n).replace(/tomatoes/g,'tomato').replace(/potatoes/g,'potato');
 // Preserve the plant name so nut and soy exclusions still apply.
 export const dairyEvidenceText = text => String(text)
-  .replace(/\b(coconut|oat|rice|soy|almond|cashew) milk\b/gi,'$1 drink')
+  .replace(/\b(coconut|oat|rice|soy|soya|almond|cashew|peanut) milk\b/gi,'$1 drink')
   .replace(/\bcoconut cream\b/gi,'coconut paste')
-  .replace(/\b(peanut|almond|cashew|cocoa) butter\b/gi,'$1 paste');
+  .replace(/\b(peanut|almond|cashew|cocoa) butter\b/gi,'$1 paste')
+  .replace(/\bbutter beans?\b/gi,'lima beans');
+
+// Use the same evidence for catalogue tags and private recipes. Inspect each
+// ingredient separately so e.g. "almond", "milk" never becomes almond milk.
+const foodWords = text => norm(text).replace(/[^\p{L}\p{M}\p{N}]+/gu,' ').trim();
+const milkFoods = /\b(milk|dairy|whey|casein|curd|paneer|cream|butter|ghee|cheese|yogurt|yoghurt|buttermilk|ricotta|mozzarella|cheddar|halloumi|burrata|feta|parmesan|queso|khoya|mawa|malai|dahi|doodh)\b/;
+const peanutFoods = /\b(peanuts?|ground ?nuts?|shengdana|moongphali|mungfali|singdana)\b/;
+const treeNutFoods = /\b(almonds?|badam|cashews?|kaju|pistachios?|pista|walnuts?|akhrot|hazelnuts?|pecans?|macadamias?|brazil nuts?|pine nuts?|tree nuts?|candlenuts?)\b/;
+const soyFoods = /\b(soy|soya|soybeans?|tofu|miso|edamame|tempeh|tamari)\b/;
+const sesameFoods = /\b(sesame|tahini|til|gingelly)\b/;
+function glutenEvidence(name){
+ // Keep ambiguous generic flours and noodles excluded. Avoid treating
+ // specific grain or pulse flours as wheat just because they say "flour".
+ const text=name.replace(/\b(?:gram|rice|buckwheat|sorghum|millet|bajra|corn|jowar|maize|chickpea|arrowroot|urad dal|pea|soy|ragi|amaranth|chestnut|almond|coconut|tapioca|potato) flour\b/g,'')
+   .replace(/\b(?:glass|rice) noodles?\b|\bpav bhaji masala\b|\brice rava\b/g,'');
+ return /\b(gluten|wheat|atta|maida|semolina|sooji|suji|rava|rye|barley|bulgur|spelt|seitan|flour|pasta|noodles?|pav|pao|flatbreads?|breads?|breadcrumbs?|buns?|ciabatta|spaghetti|couscous|naan|puff pastry|phyllo|filo|soy sauce|soya sauce)\b/.test(text);
+}
+export function ingredientAllergens(ingredients){
+ const names=ingredients.map(i=>foodWords(typeof i==='string'?i:i.name));
+ return [
+   names.some(n=>milkFoods.test(dairyEvidenceText(n)))&&'milk',
+   names.some(glutenEvidence)&&'gluten',
+   names.some(n=>peanutFoods.test(n))&&'peanut',
+   names.some(n=>treeNutFoods.test(n))&&'tree nuts',
+   names.some(n=>sesameFoods.test(n))&&'sesame',
+   names.some(n=>soyFoods.test(n))&&'soy'
+ ].filter(Boolean);
+}
+
+const exclusionGroups = new Map([
+ ['dairy','milk'],['milk','milk'],['milk products','milk'],['dairy products','milk'],
+ ['peanut','peanut'],['peanuts','peanut'],['groundnut','peanut'],['groundnuts','peanut'],['ground nuts','peanut'],['ground nut','peanut'],['moongphali','peanut'],['singdana','peanut'],
+ ['nut','nuts'],['nuts','nuts'],['tree nut','tree nuts'],['tree nuts','tree nuts'],
+ ['soy','soy'],['soya','soy'],['soybean','soy'],['soybeans','soy'],['soy beans','soy'],
+ ['sesame','sesame'],['sesame seeds','sesame'],['til','sesame'],['gluten','gluten'],['wheat','gluten']
+]);
+function exclusionConflict(d,ingredients,exclusions){
+ if(!exclusions.length)return false;
+ if(!d.ingredientsComplete||!ingredients.length)return true;
+ let tags,names;
+ for(const raw of exclusions){
+   const term=ingredientKey(foodWords(raw).replace(/^no\s+/,''));
+   if(!term)continue;
+   if(/\b(fried|frying)\b/.test(term)){if(d.fried||d.method==='fry')return true;continue;}
+   const group=exclusionGroups.get(term);
+   if(group){
+     if(!tags)tags=new Set([...ingredientAllergens(ingredients),...(d.allergens||[]).map(a=>exclusionGroups.get(foodWords(a))||foodWords(a))]);
+     if(tags.has(group)||(group==='nuts'&&(tags.has('tree nuts')||tags.has('peanut'))))return true;
+   }else{
+     // Also cover plurals in free text, e.g. "onions" vs "onion, minced".
+     if(!names)names=ingredients.map(foodWords);
+     const variants=[term];
+     if(term.endsWith('ies'))variants.push(term.slice(0,-3)+'y');
+     else if(term.length>3&&term.endsWith('s')&&!term.endsWith('ss'))variants.push(term.slice(0,-1));
+     if(names.some(name=>variants.some(n=>name===n||name.includes(n)||n.includes(name))))return true;
+   }
+ }
+ return false;
+}
 export const UNSAFE = /\b(eggs?|anda|omelette|omelet|chicken|mutton|beef|pork|fish|prawns?|shrimp|meat|bacon|ham|gelatin|gelatine|lard|anchovy|anchovies|oyster sauce|fish sauce|animal rennet)\b/i;
 export const ROOTS = /\b(potato|onion|garlic|ginger|carrot|beetroot|radish|turnip|yam|sweet potato|mushroom|tapioca|peanuts?|groundnuts?|aloo|batata|bateta|pyaz|pyaaz|lasun|lahsun|adrak|gajar|mooli)\b/i;
 export function vegetarianText(text){return !UNSAFE.test(norm(text).replace(/\beggless\b|\bno eggs?\b|\begg.free\b|\bplant.based chicken\b|\beggplant\b/g,''));}
@@ -63,21 +122,10 @@ export function matchesJainRules(d,r){
 }
 export function eligible(d,f={},s={},at=Date.now()){
   if(d.vegetarian!==true||d.eggless!==true||!vegetarianText([d.name,...d.ingredients].join(' ')))return false;
-  if((s.hidden||[]).includes(d.id)||(s.hidden||[]).includes(d.canonicalId)||lockedUntil(d,s.history,at))return false;
-  const ingredients=d.ingredients.map(ingredientKey),hay=ingredients.join(' ');
-  if((f.jain||f.category==='Jain') && !matchesJainRules(d,f.jainRules))return false;
-  for(const ex of unique([...(s.exclusions||[]),...(f.exclusions||[])])){
-    const n=ingredientKey(ex).replace(/^no\s+/,'');if(!n)continue;
-    if(!d.ingredientsComplete)return false;
-    if(/fried|frying/.test(n)){if(d.fried||d.method==='fry')return false;continue;}
-    if(n==='nuts'&&(d.allergens?.some(a=>['tree nuts','peanut'].includes(a))||/peanut|groundnut|almond|cashew|pistachio|walnut|hazelnut/.test(hay)))return false;
-    if(n==='dairy'&&(d.allergens?.includes('milk')||/\b(milk|curd|paneer|cream|butter|ghee|cheese|yogurt|yoghurt|buttermilk|ricotta|mozzarella|cheddar|halloumi|burrata|feta|parmesan)\b/.test(dairyEvidenceText(hay))))return false;
-    if(n==='gluten'&&(d.allergens?.includes('gluten')||/wheat|barley|rye|semolina|bulgur|bread|pasta|maida/.test(hay)))return false;
-    if(ingredients.some(i=>i===n||i.includes(n)||n.includes(i)))return false;
-    // Composite ingredients without an audited component list cannot satisfy a hard exclusion.
-    if(!d.ingredientsComplete)return false;
-  }
-  if(f.jain && !d.ingredientsComplete)return false;
+  if((s.hidden||[]).includes(d.id)||(s.hidden||[]).includes(d.canonicalId))return false;
+  if(s.allowRepeat!==true&&lockedUntil(d,s.history,at))return false;
+  if((f.jain||f.category==='Jain'||f.party?.jainMeals>0) && !matchesJainRules(d,f.jainRules))return false;
+  if((s.exclusions?.length||f.exclusions?.length)&&exclusionConflict(d,d.ingredients.map(ingredientKey),unique([...(s.exclusions||[]),...(f.exclusions||[])])))return false;
   const serving=f.party?headcount(f.party).servings:2;
   if(f.party?.mode!=='home'&&scaleSuitability(d,serving,f.party?.mode)<4)return false;
   if(f.equipment?.length&&d.equipment?.some(e=>!f.equipment.includes(e)))return false;
@@ -86,6 +134,26 @@ export function eligible(d,f={},s={},at=Date.now()){
 export function preferenceScore(d,s={}){
   const p=s.preferences?.[d.id]||{},r=s.ratings?.[d.id];
   return (p.cooked||0)*5+((s.favorites||[]).includes(d.id)?3:0)+(r?.count?r.sum/r.count:Number(r)||0)+Object.values(s.votes?.[d.id]||{}).reduce((a,v)=>a+Number(v)*2,0)-(p.skipped||0)*2-((s.hidden||[]).includes(d.id)?100:0);
+}
+// Quantities are optional in the pantry, but explicit empty stock and items past
+// their date must never drive suggestions, even when ranking a future meal.
+export function usableStock(items=[],today=dayKey()){
+ return items.filter(item=>{
+   if(typeof item==='string')return !!item.trim();
+   if(!item?.name?.trim()||item.expiry&&item.expiry<today)return false;
+   const amount=String(item.quantity??'').trim().match(/^[+-]?(?:\d+(?:\.\d+)?|\.\d+)/);
+   return !amount||Number(amount[0])>0;
+ });
+}
+// Only remove preparation instructions for recognizable raw items. Products
+// such as tomato paste, onion powder and potato starch remain separate.
+export function groceryIngredient(name){
+ const raw=ingredientKey(name),base=raw.split(',')[0].trim()
+  .replace(/^(?:(?:fresh|ripe|medium|peeled|finely|thinly|chopped|sliced|diced|grated|minced|cubed)\s+)+/,'')
+  .replace(/\b(onion|carrot|pepper|cucumber|lemon|lime|capsicum|mushroom|beetroot|zucchini|radish|eggplant|brinjal)s$/,'$1')
+  .replace(/\bchill?ies$/,'chilli').replace(/^garlic cloves?$/,'garlic').replace(/^spinach leaves$/,'spinach');
+ if(/^(?:(?:red|white|green|yellow|spring|cherry|baby) )?(?:onion|tomato|potato|garlic|ginger|spinach|carrot|cucumber|lemon|lime|capsicum|chilli|mushroom|beetroot|zucchini|radish|eggplant|brinjal|paneer|cauliflower|cabbage|broccoli|coriander leaves)$/.test(base))return ingredientKey(base);
+ return raw;
 }
 const overlap=(a=[],b=[])=>a.filter(x=>b.some(y=>ingredientKey(y).includes(ingredientKey(typeof x==='string'?x:x.name)))).length;
 // Whole-token matching prevents e.g. "tea" matching "steamed".
@@ -101,7 +169,8 @@ function oneEdit(a,b){
 }
 export function textMatchScore(d,query){
  const words=searchTokens(query);if(!words.length)return 1;
- if(words.length===1&&ingredientKey(words[0])==='potato'&&!((d.ingredients||[]).some(name=>/\bpotato(?:es)?\b/i.test(name)&&!/\bsweet potato(?:es)?\b/i.test(name))))return 0;
+ const potatoQuery=words.length===1&&ingredientKey(words[0])==='potato';
+ if(potatoQuery&&!(d.ingredients||[]).some(name=>/\bpotatoes?\b|\bpotato\b/i.test(name)&&!/\bsweet[\s-]+potato|\bpotato[\s-]+(?:starch|flour|flakes|gnocchi|powder|noodles?)\b/i.test(name)))return 0;
  const names=[d.name,d.baseName,...(Array.isArray(d.aliases)?d.aliases:[]),...(d.searchNames||[]),...(DISH_ALIASES[d.id]||[])].filter(Boolean).map(searchTokens);
  const ingredients=searchTokens([...(d.ingredients||[]).map(ingredientKey),...(d.searchIngredients||[])].join(' '));
  const targets=[...names.flat(),...ingredients];
@@ -109,6 +178,7 @@ export function textMatchScore(d,query){
  if(!normalized.every(w=>targets.some(t=>ingredientKey(t)===w||oneEdit(w,t))))return 0;
  const phrase=words.join(' ');
  if(names.some(n=>n.join(' ')===phrase))return 500;
+ if(potatoQuery&&names.some(n=>n.some(t=>ingredientKey(t)==='potato')))return 400;
  if(names.some(n=>words.every(w=>n.includes(w))))return 400;
  if(names.some(n=>words.every(w=>n.some(t=>oneEdit(w,t)))))return 300;
  return normalized.every(w=>targets.some(t=>ingredientKey(t)===w))?200:100;
@@ -120,13 +190,18 @@ export function searchSummary(results,visible){
 }
 export function recommend(dishes,f={},s={},limit=70,at=Date.now()){
   const category=f.category||'Dinner',seen=new Set(),rows=[];
+  const today=dayKey(new Date(at)),pantry=usableStock(s.pantry,today),leftovers=usableStock(s.leftovers,today);
   for(const d of dishes){
-    if((f.categoryGroup?.length?!f.categoryGroup.some(c=>d.categories.includes(c)):(category!=='Jain'&&category!=='Any'&&!d.categories.includes(category)))||!eligible(d,f,s,at))continue;if(f.newOnly&&(s.history||[]).some(h=>(h.dishIds||[h.dishId]).includes(d.id)))continue;
+    if(category!=='Any'&&category!=='Jain'&&!d.categories.includes(category))continue;
+    if(category==='Any'&&f.categoryGroup?.length&&!f.categoryGroup.some(c=>d.categories.includes(c)))continue;
+    if(!eligible(d,f,s,at))continue;
+    if(f.newOnly&&(s.history||[]).some(h=>(h.dishIds||[h.dishId]).includes(d.id)))continue;
     const textScore=textMatchScore(d,f.query);
-    const fits=(!f.cuisine||f.cuisine==='Any'||d.cuisine===f.cuisine)&&(!f.time||(!d.advancePrep&&d.time<=f.time))&&(!f.effort||d.effort===f.effort)&&(!f.kids||d.kids)&&(!f.pantry||overlap(s.pantry,d.ingredients)>0)&&(!f.leftovers||overlap(s.leftovers,d.leftoverUses)>0);
+    const pantryMatches=overlap(pantry,d.ingredients),leftoverMatches=overlap(leftovers,d.leftoverUses);
+    const fits=(!f.cuisine||f.cuisine==='Any'||d.cuisine===f.cuisine)&&(!f.time||(!d.advancePrep&&d.time<=f.time))&&(!f.effort||d.effort===f.effort)&&(!f.kids||d.kids)&&(!f.pantry||pantryMatches>0)&&(!f.leftovers||leftoverMatches>0);
     if(!fits)continue;
     const exact=textScore>0;
-    let score=preferenceScore(d,s)+overlap(f.available,d.ingredients)*6+overlap(s.pantry,d.ingredients)*4+overlap(s.leftovers,d.leftoverUses)*12+(d.kids&&f.party?.kids>0?5:0);
+    let score=preferenceScore(d,s)+overlap(f.available,d.ingredients)*6+pantryMatches*4+leftoverMatches*12+(d.kids&&f.party?.kids>0?5:0);
     if(f.party&&f.party.mode!=='home')score+=scaleSuitability(d,headcount(f.party).servings,f.party.mode)*4-(d.individualPrep?10:0);
     if(f.budget&&d.estimatedCost)score+=d.estimatedCost<=f.budget?8:-8;
     if(f.weather==='hot'&&d.nutrition.includes('light'))score+=5;
@@ -143,8 +218,12 @@ export function parseSearch(text){
   const numbers={zero:0,one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,eleven:11,twelve:12,thirteen:13,fourteen:14,fifteen:15,sixteen:16,seventeen:17,eighteen:18,nineteen:19,twenty:20,thirty:30,forty:40,fifty:50};
   let q=norm(text).replace(/\b[a-z]+\b/g,w=>Object.hasOwn(numbers,w)?String(numbers[w]):w),f={exclusions:[]};
   const time=q.match(/(?:under|within|in|up to)\s*(\d+)\s*(?:minutes?|min)\b/);if(time)f.time=Number(time[1]);
-  const adults=q.match(/(\d+)\s*adults?/),kids=q.match(/(\d+)\s*(?:kids?|children)/);if(adults)f.adults=Number(adults[1]);if(kids)f.kids=Number(kids[1]);
-  const people=q.match(/(?:for)\s*(\d+)\s*(?:people|persons?|guests?)?/);if(people&&!adults)f.adults=Number(people[1]);
+  const adults=q.match(/(\d+)\s*adults?\b/),kids=q.match(/(\d+)\s*(?:kids?|child(?:ren)?)\b/);
+  const people=q.match(/\bfor\s*(\d+)\b(?!\s*(?:adults?|kids?|child(?:ren)?|minutes?|min)\b)\s*(?:people|persons?|guests?)?/);
+  if(adults||kids||people){
+    f.kids=Number(kids?.[1]||0);
+    f.adults=Number(adults?.[1]??people?.[1]??0);
+  }
   const budget=q.match(/(?:₹|rs\.?\s*)(\d+)/);if(budget)f.budget=Number(budget[1]);
   f.jain=/\bjain\b/.test(q);
   for(const m of q.matchAll(/(?:\bno|\bwithout|\bexclude|don't want|do not want)\s+([a-z]+(?:\s+(?:nuts|foods))?(?:\s*(?:,|and)\s*[a-z]+)*)/g))for(const value of m[1].split(/,|\band\b/)){const ingredient=value.trim();if(ingredient&&!/^(we|i|for|under|within)$/.test(ingredient))f.exclusions.push(ingredientKey(ingredient));}
@@ -170,7 +249,7 @@ export function parseSearch(text){
 export function scaleRecipe(recipe,party){
   const h=headcount(party),ratio=h.equivalent/(recipe.baseServings||4);
   // Ingredient mass scales linearly. Seasoning reduction is explicit and capped; water varies only for covered-batch recipes.
-  const ingredients=recipe.ingredients.map(i=>{let factor=ratio;if(h.servings>=50&&i.scale==='seasoning')factor*=0.85;if(h.servings>=50&&i.scale==='evaporation')factor*=0.9;return {...i,qty:Math.round(i.qty*factor*100)/100};});
+  const ingredients=recipe.ingredients.map(i=>{let factor=ratio;if(h.servings>=50&&i.scale==='seasoning')factor*=0.85;if(h.servings>=50&&i.scale==='evaporation')factor*=0.9;return {...i,qty:+(i.qty*factor).toFixed(i.qty*factor<0.1?4:2)};});
   const cost=ingredients.reduce((sum,i)=>sum+(i.pricePerUnit||0)*i.qty,0),missingPrices=ingredients.filter(i=>!Number.isFinite(i.pricePerUnit)).map(i=>i.name);
   return {...recipe,ingredients,...h,cost,costPerPerson:cost/h.total,bufferCost:cost-cost/(1+h.buffer/100),missingPrices,batches:Math.ceil(h.servings/(recipe.batchSize||50)),planningNote:h.servings>=50?'Batch guidance: validate vessel capacity, yields and seasoning with a pilot batch. Estimates exclude labour, energy and service.':''};
 }
@@ -179,24 +258,49 @@ export function grocery(recipes){
   for(const r of recipes)for(const raw of r.ingredients){
     const x={...raw};if(!Number.isFinite(x.qty))continue;
     if(x.unit==='kg'){x.qty*=1000;x.unit='g';}if(x.unit==='l'){x.qty*=1000;x.unit='ml';}
-    const key=ingredientKey(x.name)+'|'+x.unit;const prev=map.get(key)||{...x,key,qty:0};prev.qty+=x.qty;map.set(key,prev);
+    x.name=groceryIngredient(x.name);const key=x.name+'|'+x.unit;const prev=map.get(key)||{...x,key,qty:0};prev.qty+=x.qty;map.set(key,prev);
   }
   return [...map.values()].sort((a,b)=>a.group.localeCompare(b.group)||a.name.localeCompare(b.name));
 }
-export function quantity(i){return i.qty>=1000&&['g','ml'].includes(i.unit)?`${+(i.qty/1000).toFixed(2)} ${i.unit==='g'?'kg':'l'}`:`${+i.qty.toFixed(1)} ${i.unit}`;}
-export function planWeek(dishes,start,party,filters,state,existing={}){
-  headcount(party);const plan={...existing},virtualHistory=[...(state.history||[])];let unfilled=0;
-  // Account for existing slots before selecting replacements, including future planned rotation.
-  for(const [key,entry] of Object.entries(existing))if(entry?.dishIds)virtualHistory.push({...entry,planned:true,date:key.slice(0,10)+'T12:00:00'});
-  for(let day=0;day<7;day++)for(const meal of MEALS){const date=addDays(start,day),key=date+':'+meal;if(plan[key])continue;
-    const at=new Date(date+'T23:59:59').getTime();
-    const candidates=recommend(dishes,{...filters,category:meal,party},{...state,history:virtualHistory},70,at);
-    const recurring=(state.recurrences||[]).find(r=>r.weekday===new Date(date+'T12:00:00').getDay()&&r.meal===meal);
-    const pick=(recurring?candidates.find(d=>(recurring.dishIds||[]).includes(d.id)):null)||candidates.find(d=>!d.side&&!COMMON_SIDES.has(norm(d.name)));if(!pick){unfilled++;continue;}
-    plan[key]={date,meal,name:pick.name,dishIds:[pick.id],canonicalIds:[pick.canonicalId],party:{...party}};
-    virtualHistory.push({...plan[key],date:date+'T12:00:00'});
+export function quantity(i){return i.qty>=1000&&['g','ml'].includes(i.unit)?`${+(i.qty/1000).toFixed(2)} ${i.unit==='g'?'kg':'l'}`:`${+i.qty.toFixed(i.qty<0.1?4:2)} ${i.unit}`;}
+// Variation is stable within a preview. Explicit choices always beat the rotation.
+function variety(seed){
+ let n=2166136261;
+ for(const c of seed)n=Math.imul(n^c.charCodeAt(0),16777619);
+ n=Math.imul(n^n>>>16,0x45d9f3b);return ((n^n>>>16)>>>0)/4294967296;
+}
+export function planWeek(dishes,start,party,filters,state,existing={},seed=start){
+ headcount(party);
+ const plan={...existing},history=[...(state.history||[])],byId=new Map(dishes.map(d=>[d.id,d])),used=[];
+ const base={...filters,categoryGroup:null,query:'',pantry:false,leftovers:false,newOnly:false,party};
+ let unfilled=0;
+ function remember(key,entry){
+   history.push({...entry,planned:true,date:key.slice(0,10)+'T12:00:00'});
+   if(key.slice(0,10)>=start&&key.slice(0,10)<=addDays(start,6))used.push(...entry.dishIds.map(id=>byId.get(id)).filter(Boolean));
+ }
+ for(const [key,entry] of Object.entries(existing))if(entry?.dishIds)remember(key,entry);
+ for(let day=0;day<7;day++)for(const meal of MEALS){
+  const date=addDays(start,day),key=date+':'+meal;if(plan[key])continue;
+  const at=new Date(date+'T23:59:59').getTime();
+  const rule=state.recurrences?.find(r=>r.enabled!==false&&r.weekday===new Date(date+'T12:00:00').getDay()&&r.meal===meal&&(!r.startDate||date>=r.startDate)&&(!r.endDate||date<=r.endDate));
+  let picks=rule?.dishIds?.map(id=>byId.get(id));
+  if(!picks?.length||!picks.every(d=>d&&eligible(d,base,{...state,history},at))){
+   const options=recommend(dishes,{...base,category:meal},{...state,history},Infinity,at);
+   let best=-Infinity,choice;
+   for(const d of options){
+    if(d.side||COMMON_SIDES.has(norm(d.name)))continue;
+    const primary=groceryIngredient(d.ingredients[0]);
+    const penalty=used.slice(-6).reduce((n,x)=>n+(groceryIngredient(x.ingredients[0])===primary?5:0)+(x.cuisine===d.cuisine?1:0),0);
+    const rank=d.score-penalty+variety(seed+key+d.id)*6;
+    if(rank>best){best=rank;choice=d;}
+   }
+   if(!choice){unfilled++;continue;}picks=[choice];
   }
-  return {plan,unfilled};
+  const repeat=rule&&picks.every((d,i)=>rule.dishIds[i]===d.id)&&rule.dishIds.length===picks.length;
+  plan[key]={date,meal,name:(repeat&&rule.name)||picks.map(d=>d.name).join(' + '),dishIds:picks.map(d=>d.id),canonicalIds:picks.map(d=>d.canonicalId||d.id),party:{...party}};
+  remember(key,plan[key]);
+ }
+ return {plan,unfilled};
 }
 export function productionPlan(dishes,party){const h=headcount(party);return {headcount:h,staff:{prep:Math.ceil(h.servings/100),cooking:Math.ceil(h.servings/150),serving:Math.ceil(h.servings/(party.service==='Sit-down'?25:75)),support:Math.ceil(h.servings/150)},timeline:[{when:'One day before',task:'Confirm attendance, dietary counts, procurement and vessel capacity.'},{when:'6 hours before',task:`Stage ingredients for ${dishes.filter(d=>d.method==='dal'||d.method==='curry').map(d=>d.name).join(', ')||'batch-cooked dishes'}. Follow each recipe’s soak and preparation times.`},{when:'2 hours before',task:'Cook in validated batches; separate Jain production and utensils.'},{when:'30 minutes before',task:'Finish fresh components and load service stations in batches.'}],note:'Staffing and timing are rough planning guidance; a kitchen supervisor must validate the production plan.'};}
 export function coordinatedMenu(dishes,party,filters,state){

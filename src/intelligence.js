@@ -1,4 +1,4 @@
-import {norm,ingredientKey,dayKey,addDays,headcount,eligible,recommend,coordinatedMenu,scaleRecipe,grocery} from './core.js';
+import {norm,ingredientKey,groceryIngredient,dayKey,addDays,headcount,eligible,recommend,coordinatedMenu,scaleRecipe,grocery} from './core.js';
 
 export function parseAmount(value){
  const match=String(value||'').trim().match(/^(\d+(?:\.\d+)?)\s*(kg|g|ml|l|pieces?|slices?)$/i);
@@ -8,7 +8,7 @@ export function parseAmount(value){
 }
 export function shoppingList(scaled,stock=[],today=dayKey()){
  const available=new Map();
- for(const item of stock){if(item.expiry&&item.expiry<today)continue;const amount=parseAmount(item.quantity);if(!amount)continue;const key=ingredientKey(item.name)+'|'+amount.unit;available.set(key,(available.get(key)||0)+amount.qty);}
+ for(const item of stock){if(item.expiry&&item.expiry<today)continue;const amount=parseAmount(item.quantity);if(!amount)continue;const key=groceryIngredient(item.name)+'|'+amount.unit;available.set(key,(available.get(key)||0)+amount.qty);}
  return grocery(scaled).map(item=>{const onHand=Math.min(item.qty,available.get(item.key)||0);return {...item,required:item.qty,onHand,qty:Math.max(0,+(item.qty-onHand).toFixed(2))};});
 }
 export function materializeRecurrences(dishes,rules,from,days,filters,state){
