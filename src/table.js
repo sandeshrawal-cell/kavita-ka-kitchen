@@ -15,13 +15,15 @@ const strokes={
 export const icon=Object.fromEntries(Object.entries(strokes).map(([key,d])=>[key,`<svg aria-hidden="true" class="line-icon" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`]));
 let current;
 function feature(i){
- const {items,meal,date,servings,plan}=current;
- const d=items[i],saved=i===0&&plan;
- const data=`data-id="${esc(d.id)}" data-meal="${meal}" data-date="${date}"`;
+ const {items,meal,date,plan,plannedId}=current;
+ const d=items[i],saved=plannedId===d.id&&plan;
+ const servings=saved?current.plannedServings:current.servings;
+ const category=saved?meal:d.categories?.find(c=>!['Jain','No Onion-Garlic','Vrat/Fasting','High Protein Vegetarian','Leftover Recipes'].includes(c))||d.cuisine;
+ const data=`data-id="${esc(d.id)}"`+(saved?` data-meal="${esc(meal)}" data-date="${esc(date)}"`:'');
  const link=`href="/recipe/${esc(d.id)}" data-action="recipe" ${data}`;
  return `<div class="plate-orbit"><a ${link} class="plated"><img src="${esc(d.photo.small||d.photo.src)}" srcset="${esc(d.photo.small||d.photo.src)} 600w, ${esc(d.photo.src)} 1200w" sizes="(max-width:600px) 48vw, 310px" fetchpriority="${i===current.index?'high':'low'}" alt="${esc(d.name)}"></a></div>
- <div class="supper-copy"><span class="supper-kicker">${saved?'Planned meal':'Fresh pick'} · ${meal}</span>
- <h2><a ${link}>${esc(d.name)}</a></h2>
+ <div class="supper-copy"><span class="supper-kicker">${saved?'Planned meal':'Fresh pick'}${category?' · '+esc(category):''}</span>
+ <h2${d.name.length>22?' class="long-title"':''}><a ${link}>${esc(d.name)}</a></h2>
  <div class="supper-meta"><span>${d.time} min</span> · <span>${servings} servings</span></div>
  <div class="supper-actions"><button data-action="cook-pick" ${data}>${current.resume===d.id?'Resume cooking':'Start cooking'} →</button>
  ${saved?`<button data-action="slot-view" data-id="${esc(saved._id)}">Edit meal</button>`:`<button data-action="single-plan" ${data}>+ Plan</button>`}</div></div>`;
@@ -40,19 +42,33 @@ function rotationButton(){
   <path class="play-mark" d="M17 14v16l13-8z"/>
  </svg></button>`;
 }
+// Keep one earlier idea and two upcoming ideas close to the selected one.
+// Even the full catalogue needs only four slides and four thumbnail buttons.
+export function dishWindow(size,index){
+ const count=Math.min(4,size);
+ const first=Math.max(0,Math.min(index-1,size-count));
+ return Array.from({length:count},(_,offset)=>first+offset);
+}
+function slide(i){
+ return `<div class="serving-feature" ${i===current.index?'':'inert'}>${feature(i)}</div>`;
+}
+function thumbnail(i){
+ const d=current.items[i];
+ return `<button data-plate="${i}" aria-pressed="${i===current.index}" aria-label="${esc(d.name)}"><img alt="" src="${esc(d.photo.small||d.photo.src)}"></button>`;
+}
 export function tableShowcase(data){
+ if(!data.items.length){current=null;return '';}
  const previous=current?.items[current.index]?.id;
  const index=data.key===current?.key?Math.max(0,data.items.findIndex(d=>d.id===previous)):0;
  current={...data,index};
  const multiple=data.items.length>1;
- // Stack the alternatives in one grid cell. The longest translated title sets
- // the height up front, so changing slides never pushes the calendar down.
+ const windowIds=dishWindow(data.items.length,index);
  return `<div class="serving-stage" role="region" aria-label="Meal ideas">
  ${multiple?rotationButton():''}
- <div class="serving-stack" aria-live="off">${data.items.map((_,i)=>`<div class="serving-feature" ${i===index?'':'inert'}>${feature(i)}</div>`).join('')}</div>
+ <div class="serving-stack" aria-live="off">${windowIds.map(slide).join('')}</div>
  ${multiple?`<div class="tasting">
  <button data-shift="-1" aria-label="Previous dish">${icon.left}</button>
- ${data.items.map((d,i)=>`<button data-plate="${i}" aria-pressed="${i===index}" aria-label="${esc(d.name)}"><img alt="" src="${esc(d.photo.small||d.photo.src)}"></button>`).join('')}
+ ${windowIds.map(thumbnail).join('')}
  <button data-shift="1" aria-label="Next dish">${icon.right}</button></div>
  <span class="dish-announcement" role="status" aria-atomic="true"></span>`:''}</div>`;
 }
@@ -75,9 +91,18 @@ export function rotationClock(advance,clock=globalThis){
 let unmount;
 export function mountTable(stage){
  unmount?.();unmount=null;
- const control=stage?.querySelector('.rotation-toggle');
+ if(!stage||!current)return;
+ const view=current;
+ view.onView?.(view.items[view.index]);
+ const control=stage.querySelector('.rotation-toggle');
  if(!control)return;
- const slides=stage.querySelectorAll('.serving-feature'),plates=stage.querySelectorAll('[data-plate]');
+ const stack=stage.querySelector('.serving-stack'),next=stage.querySelector('[data-shift="1"]');
+ const slides=new Map(),plates=new Map();
+ const elements=stack.querySelectorAll('.serving-feature');
+ stage.querySelectorAll('[data-plate]').forEach((button,offset)=>{
+  const i=Number(button.dataset.plate);
+  slides.set(i,elements[offset]);plates.set(i,button);
+ });
  const notice=stage.querySelector('.dish-announcement'),ring=control.querySelector('.rotation-fill');
  const motion=matchMedia('(prefers-reduced-motion: reduce)');
  const reduced=()=>motion.matches||document.body.classList.contains('reduced-motion');
@@ -108,17 +133,34 @@ export function mountTable(stage){
   restart();
  }
  function select(delta,automatic=false){
-  const size=slides.length;
-  if(delta){
-   const before=current.index;
-   current.index=(before+delta+size)%size;
-   stage.style.setProperty('--turn',delta>0?'-38deg':'38deg');
-   slides[before].setAttribute('inert','');
-   slides[current.index].removeAttribute('inert');
-   plates[before].setAttribute('aria-pressed','false');
-   plates[current.index].setAttribute('aria-pressed','true');
-   if(!automatic)notice.textContent=current.items[current.index].name;
+  if(!delta){restart();return;}
+  const size=view.items.length,before=view.index;
+  view.index=(before+delta+size)%size;
+  stage.style.setProperty('--turn',delta>0?'-38deg':'38deg');
+  slides.get(before).setAttribute('inert','');
+  plates.get(before).setAttribute('aria-pressed','false');
+  const indices=dishWindow(size,view.index);
+  for(const [i,element] of slides){
+   if(indices.includes(i))continue;
+   element.remove();plates.get(i).remove();
+   slides.delete(i);plates.delete(i);
   }
+  // Insert only incoming dishes. Reuse the active image and button so keyboard
+  // focus and loaded photos survive the window shifting in either direction.
+  let anchor=next;
+  for(const i of indices.reverse()){
+   if(!slides.has(i)){
+    stack.insertAdjacentHTML('beforeend',slide(i));
+    anchor.insertAdjacentHTML('beforebegin',thumbnail(i));
+    slides.set(i,stack.lastElementChild);plates.set(i,anchor.previousElementSibling);
+   }
+   anchor=plates.get(i);
+  }
+  slides.get(view.index).removeAttribute('inert');
+  plates.get(view.index).setAttribute('aria-pressed','true');
+  const dish=view.items[view.index];
+  view.onView?.(dish);
+  if(!automatic)notice.textContent=dish.name;
   restart();
  }
  listen(control,'click',()=>{
@@ -128,7 +170,7 @@ export function mountTable(stage){
  });
  listen(stage,'click',e=>{
   const button=e.target.closest('.tasting button');
-  if(button)select(Number(button.dataset.shift)||Number(button.dataset.plate)-current.index);
+  if(button)select(Number(button.dataset.shift)||Number(button.dataset.plate)-view.index);
  });
  // A stationary pointer above a newly mounted slide must not block the first change.
  listen(stage,'pointermove',e=>{

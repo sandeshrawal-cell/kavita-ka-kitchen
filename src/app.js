@@ -12,7 +12,7 @@ import {KitchenStore,supabaseRemote} from './storage.js';
 import {saveCooking,readCooking} from './cooking-session.js';
 import {cachedJSON,loadManifest,cachePlannedRecipes,cacheLanguage,loadCategory,loadCategories,dishes,getRecipe} from './catalog.js';
 import {dishPhoto,photoCredit} from './photos.js';
-import {chooseInspiration} from './inspiration.js';
+import {chooseInspiration,homeDishOrder} from './inspiration.js';
 import {shoppingList,neededAfterPurchase,skillStep} from './intelligence.js';
 import {installFeatures} from './features.js';
 let features;
@@ -28,7 +28,14 @@ let proposalContext=null;
 const explicitFilters=new Set();
 let inspirationSignature='',inspirationIds=[],previewSignature='',previewId='';
 import {icon,tableShowcase,mountTable} from './table.js';
-let plateKey,plateChoices;
+let plateKey,plateChoices=[],plateHistory=[];
+const plateHistoryKey='kkk-home-carousel-history-v1';
+function rememberPlate(dish){
+ const id=dish.canonicalId||dish.id;
+ if(plateHistory.at(-1)===id)return;
+ plateHistory=[...plateHistory.filter(key=>key!==id),id].slice(-200);
+ try{localStorage.setItem(plateHistoryKey,JSON.stringify(plateHistory));}catch{}
+}
 const navs={today:'Home',discover:'Recipes',planner:'Meal plan',grocery:'Shopping list',combos:'My menus',pantry:'Pantry',family:'Family',insights:'Insights',settings:'Settings',more:'More'};
 const emoji=d=>d?.method==='coffee'?'☕':d?.method==='tea'?'🍵':d?.method==='blend'?'🥭':d?.method==='dessert'?'🍨':d?.method==='dal'?'🥣':d?.method==='flatbread'?'🫓':d?.method==='rice'?'🍚':d?.method==='assemble'?'🥗':'🍲';
 const opts=(arr,value)=>arr.map(x=>`<option value="${esc(typeof x==='object'?x[0]:x)}" ${String(typeof x==='object'?x[0]:x)===String(value)?'selected':''}>${esc(typeof x==='object'?x[1]:x)}</option>`).join('');
@@ -108,27 +115,32 @@ function foodConflict(id,s=state()){
  return !eligible(d,{party:f.party,exclusions:f.exclusions,jain:f.jain,jainRules:f.jainRules},{exclusions:s.exclusions,allowRepeat:true});
 }
 function conflictNote(){return '<p class="notice" role="alert">Check your food rules before using this dish.</p>';}
-function kitchenHome(s,featured,hour){
+function kitchenHome(s,featured,hour,choices){
  const current=hour<10?'Breakfast':hour<15?'Lunch':'Dinner',date=dayKey();
  const today=s.plans.filter(p=>p.date===date),selected=today.find(p=>p.meal===current);
- const choices=(manifest?.featured||[]).filter(d=>d.photo&&d.categories.includes(current)&&!d.side&&eligible(d,currentFilters(),s)&&!featured.includes(d));
- const saved=selected?.dishIds.map(canonical).map(i=>dishes.get(i)).find(d=>d?.photo);
  const conflict=selected?.dishIds.some(i=>foodConflict(i,s));
- const main=saved||homePreviewIdea(choices);
- const key=[date,current,saved?.id,main?.id,choices.map(d=>d.id).join(',')].join('|');
+ const plannedIds=conflict?[]:selected?.dishIds.map(canonical)||[];
+ const savedId=plannedIds.find(id=>choices.some(d=>d.id===id));
+ const key=[authEpoch,date,current,savedId,featured.map(d=>d.id).join(','),choices.map(d=>d.id).join(',')].join('|');
  if(key!==plateKey){
-  plateKey=key;plateChoices=main?[main,...chooseInspiration(choices.filter(d=>d.id!==main.id),[],3)]:[];
+  try{
+   const recent=JSON.parse(localStorage.getItem(plateHistoryKey)||'[]');
+   if(Array.isArray(recent))plateHistory=recent.filter(id=>typeof id==='string').slice(-200);
+  }catch{}
+  plateKey=key;
+  plateChoices=homeDishOrder(choices,{plannedId:savedId,recent:plateHistory,cards:featured.slice(0,4)});
  }
- const serving=headcount(selected?.party||party).servings;
  return `<section class="daily-head">
   <div class="section-title"><h1>What’s cooking today?</h1><button class="portion-chip" data-action="headcount">${headcount(party).servings} servings</button></div>
   <form id="heroSearch" class="search-box"><input id="welcomeQuery" name="query" aria-label="Search dishes" placeholder="Search a dish or ingredient" maxlength="200"><button class="primary">Search</button></form>
   <div class="daily-tools">${['Breakfast','Lunch','Dinner','Quick Meals'].map(m=>`<button data-action="quick" data-value="${m}">${m}</button>`).join('')}</div>
  </section>
   <div class="meal-focus dinner-table">
-  ${main&&!conflict?tableShowcase({items:plateChoices,key,meal:current,date,servings:serving,plan:saved&&selected,resume:progress?.id}):
-  `<section class="today-list">${conflict?conflictNote():manifest?'<p>No dishes fit this search and your selected filters.</p>':'<p>Loading inspiration…</p>'}<button class="primary" data-nav="discover">Find a recipe</button></section>`}
+  ${plateChoices.length?tableShowcase({items:plateChoices,key,meal:current,date,servings:headcount(party).servings,
+    plannedServings:headcount(selected?.party||party).servings,plannedId:savedId,plan:selected,resume:progress?.id,onView:rememberPlate}):
+  `<section class="today-list">${manifest?'<p>No dishes fit this search and your selected filters.</p>':'<p>Loading inspiration…</p>'}<button class="primary" data-nav="discover">Find a recipe</button></section>`}
   <section class="today-list"><div class="section-title"><h2>On the table today</h2><button class="text-btn" data-nav="planner">See my week →</button></div>
+  ${conflict?conflictNote():''}
   ${MEALS.map(m=>{const p=today.find(p=>p.meal===m);return `<button class="day-line" data-action="today-meal" data-value="${m}"><span>${m}</span><b>${p?esc(p.name):'Add meal'}</b><span>${p?'→':'＋'}</span></button>`}).join('')}
   ${selected?.dishIds.slice(1).map(id=>`<button class="swap-side" data-action="swap-side" data-id="${esc(canonical(id))}" data-slot="${esc(selected._id)}"><span>${esc(dishName(id))}</span> <b>Swap ↔</b></button>`).join('')||''}
   <div class="button-row"><button class="primary" data-action="plan-week">Plan my week</button><button class="secondary" data-nav="grocery">Shopping list</button></div></section></div>
@@ -288,8 +300,10 @@ function render(){
 function heading(kicker,title,copy,actions=''){return `<div class="page-heading"><div><span class="eyebrow">${kicker}</span><h1>${title}</h1><p>${copy}</p></div>${actions}</div>`;}
 function renderToday(){
  const name=store?.value('profile:me',{})?.name||'',hour=new Date().getHours(),greeting=hour<12?'Good morning':hour<17?'Good afternoon':'Good evening';
- const s=state(),featured=homeInspirations((manifest?.featured||[]).filter(d=>d.photo&&eligible(d,currentFilters(),s)&&inspirationFitsMode(d))),today=s.plans.filter(p=>p.date===dayKey());
- if(party.mode==='home')return kitchenHome(s,featured,hour);
+ const s=state(),rules=currentFilters();
+ const choices=(manifest?.featured||[]).filter(d=>d.photo&&eligible(d,rules,s)&&inspirationFitsMode(d));
+ const featured=homeInspirations(choices),today=s.plans.filter(p=>p.date===dayKey());
+ if(party.mode==='home')return kitchenHome(s,featured,hour,choices);
  const upcoming=s.plans.filter(p=>p.date>=dayKey()&&!p.dishIds?.some(i=>foodConflict(i,s))&&p.dishIds?.some(id=>dishes.get(canonical(id))?.photo?.status==='reviewed')).sort((a,b)=>a.date.localeCompare(b.date)||MEALS.indexOf(a.meal)-MEALS.indexOf(b.meal))[0];
  const previewPool=(manifest?.featured||[]).filter(d=>d.photo?.status==='reviewed'&&d.recipeStatus==='complete'&&!d.side&&d.categories.some(c=>c==='Lunch'||c==='Dinner')&&!featured.some(f=>f.id===d.id)&&eligible(d,currentFilters(),s)&&inspirationFitsMode(d));
  const preview=createHeroPreview(upcoming&&{...upcoming,dishIds:upcoming.dishIds.map(canonical)},dishes,upcoming?null:homePreviewIdea(previewPool));
@@ -536,7 +550,7 @@ async function action(name,el){
  }
  if(name==='cook-pick'){
   if(foodConflict(id,s))return notify('Check your food rules before using this dish.');
-  const meal=s.plans.find(p=>p.date===el.dataset.date&&p.meal===el.dataset.meal);
+  const meal=s.plans.find(p=>p.date===el.dataset.date&&p.meal===el.dataset.meal&&p.dishIds?.some(i=>canonical(i)===id));
   const owner=authEpoch,r=await recipeFor(id);if(authEpoch!==owner)return;
   activeRecipe=r;recipeParty={...(meal?.party||party)};
   return action('start-cooking',el);
@@ -585,7 +599,7 @@ async function action(name,el){
  if(name==='surprise')return headcountDialog(async()=>{await runSearch();if(results.length)await openRecipe(results[Math.floor(Math.random()*results.length)].id);});
  if(name==='discover-more'){visible+=12;const y=scrollY;render();window.scrollTo(0,y);return;}
  if(name==='recipe'){
-  const planned=el.dataset.date&&s.plans.find(p=>p.meal===el.dataset.meal&&p.date===el.dataset.date&&p.dishIds?.includes(id));
+  const planned=el.dataset.date&&s.plans.find(p=>p.meal===el.dataset.meal&&p.date===el.dataset.date&&p.dishIds?.some(i=>canonical(i)===id));
   return openRecipe(id,planned?.party||(el.closest('.basket-row')?menuParty:null)||portions());
  }
  if(name==='recipe-link'){const r=activeRecipe;if(!r||r.custom||r.id.startsWith('family-'))return;const url=location.origin+'/recipe/'+r.id;if(navigator.share){try{await navigator.share({title:r.name,url});return;}catch(e){if(e.name==='AbortError')return;}}await navigator.clipboard.writeText(url);notify('Recipe link copied.');return;}
@@ -619,7 +633,7 @@ async function action(name,el){
   activeDay=date;week=monday(new Date(date+'T12:00:00'));menuParty=null;basket=[];nav('planner');
   return notify('Meal saved to your calendar.');
  }
- if(name==='single-plan'){if(el.dataset.meal)planTarget={date:dayKey(),meal:el.dataset.meal};return headcountDialog(()=>planDialog([id],s.plans.find(p=>p.date===planTarget?.date&&p.meal===planTarget?.meal)?.party||portions()));}
+ if(name==='single-plan'){if(el.closest('.serving-stage'))planTarget=null;if(el.dataset.meal)planTarget={date:dayKey(),meal:el.dataset.meal};return headcountDialog(()=>planDialog([id],s.plans.find(p=>p.date===planTarget?.date&&p.meal===planTarget?.meal)?.party||portions()));}
  if(name==='basket-cook')return cookDialog([...basket],basket.map(x=>dishes.get(x)?.name||x).join(' + '),menuParty||party);
  if(name==='cook')return cookDialog([id],dishes.get(id)?.name||activeRecipe?.name||id,activeRecipe?.id===id?recipeParty:party);
  if(name==='combo-new'){await loadCategories(['Lunch','Breakfast','Snacks','Desserts','Breads','Salads','Cold Drinks']);return comboEditor();}
