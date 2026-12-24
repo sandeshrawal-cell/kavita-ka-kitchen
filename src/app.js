@@ -78,7 +78,7 @@ function currentFilters(){return {...filters,jainRules:household.jainRules,party
 let searchParty=null,menuParty=null,draft=null,activeDay=dayKey(),savingWeek=false;
 const allergens=['peanut','tree nuts','milk','soy','sesame','gluten'];
 function resetKitchenDrafts(){
- searchParty=null;menuParty=null;draft=null;planTarget=null;activeDay=dayKey();week=monday();
+ jainAfter=null;searchParty=null;menuParty=null;draft=null;planTarget=null;activeDay=dayKey();week=monday();
  planDialog.ids=[];planDialog.portions=null;fillGrocery.items=[];
 }
 const portions=()=>currentView==='discover'&&searchParty?searchParty:party;
@@ -226,7 +226,19 @@ function inspirationFitsMode(d){
 function notify(text){$('#toast').textContent=text;$('#toast').classList.add('show');clearTimeout(notify.timer);notify.timer=setTimeout(()=>$('#toast').classList.remove('show'),5000);}
 function error(e){notify(e?.message||String(e));}
 function modal(title,body){$('#dialogBody').innerHTML=`<div class="modal-heading"><div><span class="eyebrow">KAVITA KA KITCHEN</span><h2 id="dialogTitle">${esc(title)}</h2></div>${languageControl()}<button class="icon-btn" data-action="close" aria-label="Close dialog">×</button></div>${body}`;if(!$('#dialog').open)$('#dialog').showModal();features?.decorateModal();$('#dialog').scrollTop=0;}
-function close(){if($('#dialog').open)$('#dialog').close();if(recipeReturnURL!==null){history.replaceState(null,'',recipeReturnURL);recipeReturnURL=null;}saveCallback=null;}
+function close(){
+ const cancelledJain=$('#dialog').open&&!!$('#jainRulesForm')&&!!jainAfter;
+ if($('#dialog').open)$('#dialog').close();
+ if(recipeReturnURL!==null){history.replaceState(null,'',recipeReturnURL);recipeReturnURL=null;}
+ saveCallback=null;
+ if(cancelledJain){
+  // A dismissed first-time choice must not turn a search into a household rule.
+  jainAfter=null;
+  filters.jain=!!household.jain||party.jainMeals>0;
+  if(filters.category==='Jain'&&!filters.jain){filters.category='Any';explicitFilters.delete('category');}
+  searchCompleted=false;results=[];render();
+ }
+}
 function requireUser(){if(user&&store)return true;authMode='login';showAuth();return false;}
 async function put(kind,id,payload){if(!requireUser())return false;await store.put(kind,id,payload);return true;}
 function nav(view){if(view==='today'&&currentView!=='today')inspirationSignature='';if(view!=='discover')planTarget=null;if(view==='grocery'&&currentView==='today')week=monday();close();currentView=view;render();window.scrollTo({top:0,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});$('#main').focus({preventScroll:true});}
