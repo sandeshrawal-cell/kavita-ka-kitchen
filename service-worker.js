@@ -11,13 +11,14 @@ async function remember(key,response){
  return response;
 }
 async function publicAsset(req,url){
- const cached=await caches.match(req);if(cached)return cached;
+ const active=await caches.open(CACHE);
+ const cached=await (active.match?active.match(req):caches.match(req));if(cached)return cached;
  try{
   const r=await fetch(req);
   if(r.ok)return remember(req,r);
-  const photo=await smallPhoto(url);return photo||r;
+  return await caches.match(req)||await smallPhoto(url)||r;
  }catch(error){
-  const photo=await smallPhoto(url);if(photo)return photo;
+  const saved=await caches.match(req)||await smallPhoto(url);if(saved)return saved;
   throw error;
  }
 }

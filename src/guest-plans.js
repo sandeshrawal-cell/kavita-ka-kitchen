@@ -14,4 +14,4 @@ export function saveGuestPlan(storage,id,plan){
 }
 export function removeGuestPlan(storage,id){storage.setItem(planKey,JSON.stringify(readGuestPlans(storage).filter(p=>p._id!==id)));}
 export function readGuestGrocery(storage){try{const value=JSON.parse(storage.getItem(groceryKey)||'{}');return value&&typeof value==='object'&&!Array.isArray(value)?value:{};}catch{return {};}}
-export function saveGuestGrocery(storage,id,checked){const rows=readGuestGrocery(storage);if(checked)rows[id]=true;else delete rows[id];storage.setItem(groceryKey,JSON.stringify(rows));}
+export function saveGuestGrocery(storage,id,checked){const rows=readGuestGrocery(storage);if(checked)rows[id]=checked;else delete rows[id];storage.setItem(groceryKey,JSON.stringify(rows));}

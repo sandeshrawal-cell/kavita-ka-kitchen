@@ -65,9 +65,9 @@ export function householdQuantity(ingredient, metric = false) {
   }
   if (gramsPerMediumPiece.has(name)) {
     const pieces=grams / gramsPerMediumPiece.get(name);
-    if(pieces<1)return quantity(ingredient);
-    const count=Math.ceil(pieces);
-    return `≈ ${count} medium ${count===1?'piece':'pieces'}`;
+    if(pieces<0.25)return quantity(ingredient);
+    const count=pieces>=1&&Math.abs(pieces-Math.round(pieces))<=0.25?String(Math.round(pieces)):roundedMeasure(pieces);
+    return `≈ ${count} medium ${pieces<1||count==='1'?'piece':'pieces'}`;
   }
   return quantity(ingredient);
 }

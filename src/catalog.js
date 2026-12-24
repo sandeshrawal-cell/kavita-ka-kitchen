@@ -49,11 +49,13 @@ async function warm(url){
  if(!warming.has(url)){
   const task=(async()=>{
    if(!globalThis.caches||!globalThis.navigator?.serviceWorker?.controller)return false;
-   if((await caches.match(url))?.ok)return true;
+   // Warming is limited to validated public recipes, photos and language assets.
    const response=await fetch(url,{signal:AbortSignal.timeout(15000),priority:'low'});
-   // The service worker writes through before returning. A successful fetch
-   // alone does not prove the asset survived a full storage quota.
-   return response.ok&&!!(await caches.match(url))?.ok;
+   if(!response.ok)return false;
+   if(!caches.open)return !!(await caches.match(url))?.ok;
+   const saved=await caches.open('kkk-saved-recipes-v1');
+   await saved.put(url,response.clone());
+   return !!(await saved.match(url))?.ok;
   })().catch(()=>false).finally(()=>warming.delete(url));
   warming.set(url,task);
  }
