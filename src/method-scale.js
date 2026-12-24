@@ -8,6 +8,32 @@ export function methodBatch(recipe, scaled, vesselLimit) {
  return {batches,servingsPerBatch,ingredients};
 }
 
+// Scale the number to form or serve, never dimensions, temperatures or minutes.
+const counts=['one','two','three','four','five','six','seven','eight','nine','ten','eleven','twelve'];
+const countWords=[counts,'एक दो तीन चार पाँच छह सात आठ नौ दस ग्यारह बारह'.split(' '),'એક બે ત્રણ ચાર પાંચ છ સાત આઠ નવ દસ અગિયાર બાર'.split(' ')];
+export function scaleYield(original,localized,recipe,scaled,batches=1){
+ const piece=original.match(/\((\d+) pieces?\)/i);
+ const portion=original.match(/\b(?:divide|shape|form|make|split|cut|roll|pour|serve)\b[^.;]{0,55}?\b(\d+|two|three|four|five|six|eight|ten|twelve)\s+(?:equal |small |large |individual )?(?:portions|parts|patties|tikkis|burgers|rolls|balls|pieces|buns|glasses|bowls|wraps|sandwiches|discs|rounds|pizzas|flatbreads|rotis|parathas|pancakes)\b/i);
+ if(!piece&&!portion)return localized;
+ const raw=(piece||portion)[1],count=Number(raw)||counts.indexOf(raw.toLowerCase())+1;
+ const target=Math.max(1,Math.round(count*scaled.equivalent/(recipe.baseServings||4)/batches));
+ if(count===target)return localized;
+ const words=[count,...countWords.map(list=>list[count-1]).filter(Boolean)].join('|');
+ const token=new RegExp('(?<![\\p{L}\\p{M}\\d])(?:'+words+')(?![\\p{L}\\p{M}\\d])','iu');
+ const value=localized.replace(token,String(target));
+ return target===1?value.replace(/\b1 pieces\b/,'1 piece').replace(/\b1 (equal )?(portions|balls|patties)\b/,(_,adj,word)=>'1 '+(adj||'')+(word==='patties'?'patty':word.slice(0,-1))):value;
+}
+export function cookingStep(original,localized,recipe,scaled,batch){
+ let text=scaleYield(original,localized,recipe,scaled,batch.batches);
+ const replacements=stepAdjustments(original,recipe,scaled,batch);
+ for(const label of replacements){
+  const [base,adjusted]=label.split(' → ').map(v=>v.split(' ')[0]);
+  const pattern=new RegExp('(?<![\\d.])'+base.replace('.','\\.')+'(?=\\s*(?:kg|g|ml|l|cups?|tbsp|tsp|pieces?|मिली|ग्राम|मि\\.ली|कप|चम्मच|કપ|ગ્રામ|મિલી|ચમચી)(?![\\p{L}\\p{M}]))','iu');
+  text=text.replace(pattern,adjusted);
+ }
+ return text;
+}
+
 const measure=/\b(\d+(?:\.\d+)?)\s*(kg|g|ml|l|cups?|tbsp|tsp|pieces?)\b/gi;
 const format=n=>String(Math.round(n*100)/100);
 

@@ -58,7 +58,10 @@ export function toEnglishSearch(value){
  let text=String(value??'').replace(/[०-९૦-૯]/g,c=>String(c.charCodeAt(0)-(c>='૦'?0xAE6:0x966)));
  // Whole-word matching keeps the Gujarati number “two” from splitting “besan”.
  const replacePhrase=(local,english)=>{if(!text.includes(local))return;text=text.replace(new RegExp('(?<![\\p{L}\\p{M}])'+escapeRegex(local)+'(?![\\p{L}\\p{M}])','gu'),' '+english+' ');};
- text=text.replace(/के\s+बिना|વગર/gu,' WITHOUT_AFTER ').replace(/बिना|વિના/gu,' without ');
+ text=text.replace(/(?:ડુંગળી\s*[- ,]?\s*લસણ|प्या[ज़ज]+\s*[- ,]?\s*लहसुन)/gu,' onion and garlic ')
+  .replace(/(?:नी|की|ની|से)\s*(?:એલર્જી|एलर्जी)(?:\s*(?:है|છે))?/gu,' allergy ')
+  .replace(/(?:रहित|મુક્ત|मुक्त|ફ્રી|फ्री)/gu,' free ');
+ text=text.replace(/के\s+बिना|વગર|વિના/gu,' WITHOUT_AFTER ').replace(/बिना/gu,' without ');
  for(const [local,english] of Object.entries(searchWords).sort((a,b)=>b[0].length-a[0].length))replacePhrase(local,english);
  for(const [english,local] of reverse)replacePhrase(local,english);
  text=text.replace(/\s+/g,' ').trim();
@@ -121,7 +124,7 @@ export async function initializeLanguages(){
   }finally{if(version===changeVersion)root.removeAttribute('aria-busy');}
  }
  document.querySelector('.topbar-actions')?.insertAdjacentHTML('afterbegin',languageControl());
- observer=new MutationObserver(()=>{if(!queued){queued=true;queueMicrotask(apply);}});
+ observer=new MutationObserver(records=>{if(records.every(r=>r.target.closest?.("[data-tick]")))return;if(!queued){queued=true;queueMicrotask(apply);}});
  document.addEventListener('change',event=>{if(event.target.matches('[data-language]'))void setLanguage(event.target.value);});
  let saved='en';try{saved=localStorage.getItem('kkk-language')||'en';}catch{}
  apply();await setLanguage(saved);

@@ -115,6 +115,26 @@ for(const file of (await fs.readdir(approvedDir)).filter(f=>f.endsWith('.json'))
 }
 const searchTranslations=await Promise.all(['hi','gu'].map(async lang=>JSON.parse(await fs.readFile(new URL(`public/data/locales/${lang}-recipes.json`,root),'utf8'))));
 reviewRecipes(db,recipeMap,searchTranslations);
+// Separate working time from known extra waits. Unquantified and overnight
+// preparations retain the full method note and stay out of timed searches.
+const waits={'mini-pizza':90,'margherita-pizza':90,'dry-fruit-shake':30,'anjeer-shake':30,'dates-shake':15,'rose-shake':15,'mango-smoothie':10,'pani-puri':30};
+for(const d of db.values()){
+ const r=recipeMap.get(d.id);if(!r)continue;
+ const passive=r.passiveTime?.match(/^(\d+) (minutes|hours)\b(?!.*\band\b)/);
+ const extra=waits[d.id]||(d.advancePrep&&passive&&!/overlap|while/i.test(r.passiveTime)?Number(passive[1])*(passive[2]==='hours'?60:1):0);
+ if(extra){
+  d.activeMinutes=d.time;d.prepMinutes=extra;d.time+=extra;d.advancePrep=true;
+  d.categories=d.categories.filter(c=>c!=='Quick Meals');
+ }
+ r.steps=r.steps.map(step=>{
+  if(!step.includes('or 12 for thepla'))return step;
+  const count=d.id==='methi-thepla'?12:8;
+  const revised=step.replace('8 portions, or 12 for thepla',count+' portions');
+  searchTranslations[0][revised]=`आटे को ${count} हिस्सों में बाँटें। सूखने और फटने से बचाने के लिए बाकी आटे को नम कपड़े से ढकें।`;
+  searchTranslations[1][revised]=`લોટના ${count} ભાગ કરો. બાકીનો લોટ સૂકાઈને ફાટી ન જાય તે માટે ભીના કપડાથી ઢાંકી રાખો.`;
+  return revised;
+ });
+}
 for(const [i,lang] of ['hi','gu'].entries())await fs.writeFile(new URL(`public/data/locales/${lang}-recipes.json`,root),JSON.stringify(searchTranslations[i]));
 for(const d of db.values()){
  d.searchNames=[...new Set(searchTranslations.flatMap(dict=>[dict[d.name],...(d.aliases||[]).map(alias=>dict[alias])]).filter(Boolean))];
@@ -135,7 +155,7 @@ for(const [alias,target] of Object.entries(aliases))if(alias!==target&&existingR
 }
 for(const [id,r] of recipeMap)await fs.writeFile(new URL(`public/data/recipes/${id}.json`,root),JSON.stringify(r));
 const counts={};for(const cat of CATEGORIES){const rows=all.filter(d=>d.categories.includes(cat));counts[cat]=rows.length;await fs.writeFile(new URL(`public/data/categories/${slug(cat)}.json`,root),JSON.stringify(rows));}
-await fs.writeFile(new URL('public/data/manifest.json',root),JSON.stringify({version:'4.0.0',photos:all.filter(d=>d.photo).length,total:all.length,completeRecipes:all.filter(d=>d.recipeStatus==='complete').length,categories:counts,cuisines:[...new Set(all.map(d=>d.cuisine))].sort(),featured:all.filter(d=>d.recipeStatus==='complete').sort((a,b)=>Number(!!b.photo)-Number(!!a.photo))}));
+await fs.writeFile(new URL('public/data/manifest.json',root),JSON.stringify({version:'4.1.0',photos:all.filter(d=>d.photo).length,total:all.length,completeRecipes:all.filter(d=>d.recipeStatus==='complete').length,categories:counts,cuisines:[...new Set(all.map(d=>d.cuisine))].sort(),featured:all.filter(d=>d.recipeStatus==='complete').sort((a,b)=>Number(!!b.photo)-Number(!!a.photo))}));
 const quote=s=>"'"+String(s).replaceAll("'","''")+"'";
 const sql=['-- Generated master catalogue. Existing private records are untouched.','begin;'];
 for(const d of all)sql.push(`insert into public.kkk_dishes(id,canonical_id,name,cuisine,categories,vegetarian,eggless,metadata,published) values(${quote(d.id)},${quote(d.canonicalId)},${quote(d.name)},${quote(d.cuisine)},array[${d.categories.map(quote).join(',')}],true,true,${quote(JSON.stringify(d))}::jsonb,true) on conflict(id) do update set name=excluded.name,cuisine=excluded.cuisine,categories=excluded.categories,metadata=excluded.metadata,published=true;`);

@@ -7,9 +7,33 @@ export function parseAmount(value){
  return qty>0?{qty,unit}:null;
 }
 export function shoppingList(scaled,stock=[],today=dayKey()){
- const available=new Map();
- for(const item of stock){if(item.expiry&&item.expiry<today)continue;const amount=parseAmount(item.quantity);if(!amount)continue;const key=groceryIngredient(item.name)+'|'+amount.unit;available.set(key,(available.get(key)||0)+amount.qty);}
- return grocery(scaled).map(item=>{const onHand=Math.min(item.qty,available.get(item.key)||0);return {...item,required:item.qty,onHand,qty:Math.max(0,+(item.qty-onHand).toFixed(2))};});
+ const available=new Map(),used=new Map();
+ for(const item of [...stock].sort((a,b)=>(a.expiry||'9999').localeCompare(b.expiry||'9999'))){
+  if(item.expiry&&item.expiry<today)continue;
+  const amount=parseAmount(item.quantity);if(!amount)continue;
+  const key=groceryIngredient(item.name)+'|'+amount.unit;
+  if(!available.has(key))available.set(key,[]);
+  available.get(key).push({...amount,expiry:item.expiry});
+ }
+ for(const meal of [...scaled].sort((a,b)=>(a.date||today).localeCompare(b.date||today))){
+  for(const item of grocery([meal])){
+   let need=item.qty;
+   for(const bin of available.get(item.key)||[]){
+    if(!need)break;
+    if(!bin.qty||bin.expiry&&bin.expiry<(meal.date||today))continue;
+    const use=Math.min(need,bin.qty);bin.qty-=use;need-=use;
+    used.set(item.key,(used.get(item.key)||0)+use);
+   }
+  }
+ }
+ return grocery(scaled).map(item=>{
+  const onHand=used.get(item.key)||0;
+  return {...item,required:item.qty,onHand,qty:Math.max(0,+(item.qty-onHand).toFixed(4))};
+ });
+}
+export function neededAfterPurchase(item,checked){
+ const purchased=checked===true?item.qty:Number.isFinite(checked)&&checked>0?checked:0;
+ return {...item,purchased,qty:Math.max(0,+(item.qty-purchased).toFixed(4))};
 }
 export function materializeRecurrences(dishes,rules,from,days,filters,state){
  if(!/^\d{4}-\d{2}-\d{2}$/.test(from)||!Number.isInteger(days)||days<1||days>90)throw Error('Choose a valid start date and 1–90 days.');

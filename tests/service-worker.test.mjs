@@ -17,6 +17,28 @@ test('service worker caches visited local dish images but never API responses or
  const {request,saved}=setup();assert.equal((await request('/photos/dal-tadka-600.webp')).status,200);assert.equal(saved.size,1);
  assert.equal(await request('/api/account'),null);assert.equal(await request('/data/private','same-origin','POST'),null);assert.equal(saved.size,1);
 });
+
+test('a saved future recipe survives activation and is only used as a fallback',async()=>{
+ const origin='https://kavita-kitchen-v2.vercel.app',url=origin+'/data/recipes/aloo-gobi.json';
+ const cachesByName=new Map([['kkk-public-old',new Map()],['kkk-saved-recipes-v1',new Map([[url,'stored']])]]);
+ const handlers={},caches={
+  keys:async()=>[...cachesByName.keys()],delete:async k=>cachesByName.delete(k),
+  match:async r=>{for(const c of cachesByName.values())if(c.has(r.url))return new Response(c.get(r.url));},
+  open:async key=>{
+   if(!cachesByName.has(key))cachesByName.set(key,new Map());
+   const c=cachesByName.get(key);
+   return {match:async r=>c.has(r.url)?new Response(c.get(r.url)):undefined,put:async(r,v)=>c.set(r.url,await v.text())};
+  }
+ };
+ let online=false;
+ vm.runInNewContext(code,{URL,Response,caches,self:{location:{origin},clients:{claim(){}},addEventListener:(name,fn)=>handlers[name]=fn},fetch:async()=>{if(!online)throw Error('offline');return new Response('current');}});
+ let task;
+ handlers.activate({waitUntil:p=>task=p});await task;
+ assert.ok(!cachesByName.has('kkk-public-old'));
+ const read=async()=>{handlers.fetch({request:{url,method:'GET'},respondWith:p=>task=p});return (await task).text();};
+ assert.equal(await read(),'stored');
+ online=true;assert.equal(await read(),'current');
+});
 test('public recipe navigation cannot replace the offline planner shell',async()=>{
  const {request,saved}=setup();await request('/','navigate');const shell=saved.get('/index.html');await request('/recipe/dal-tadka','navigate');assert.equal(saved.get('/index.html'),shell);assert.ok(saved.has('/recipe/dal-tadka'));
 });
