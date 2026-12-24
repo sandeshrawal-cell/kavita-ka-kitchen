@@ -27,7 +27,7 @@ export function translate(value,depth=0){
  if(result===undefined&&depth<3){
   for(const pattern of patterns){const match=source.match(pattern.regex);if(!match)continue;const values=Object.fromEntries(pattern.indices.map((key,i)=>[key,translate(match[i+1],depth+1)]));result=pattern.value.replace(/\{(\d+)\}/g,(_,key)=>values[key]??'');break;}
   // Lists and labels frequently contain separately translated dish names.
-  if(result===undefined&&/\s[·—–]\s|\n/.test(source))result=source.split(/(\s[·—–]\s|\n)/).map(part=>translate(part,depth+1)).join('');
+  if(result===undefined&&/\s[·—–+]\s|\n/.test(source))result=source.split(/(\s[·—–+]\s|\n)/).map(part=>translate(part,depth+1)).join('');
   if(result===undefined){const decorated=source.match(/^([^\p{L}\p{N}]*)([\s\S]*?[\p{L}\p{N}.!?])([^\p{L}\p{N}]*?)$/u);if(decorated&&(decorated[1]||decorated[3])){const middle=translate(decorated[2],depth+1);if(middle!==decorated[2])result=decorated[1]+middle+decorated[3];}}
   if(result===undefined&&/^(?:[A-Za-z]+,? )?\d{1,2} [A-Za-z]+(?: \d{4})?$/.test(source))result=source.replace(/[A-Za-z]+/g,word=>dateWords[word]||word);
   if(result===undefined&&Object.hasOwn(dateWords,source))result=dateWords[source];
@@ -39,6 +39,10 @@ export function translate(value,depth=0){
 
 const searchWords={
  'બટાકા':'potato','બટાકું':'potato','आलू':'potato','મગફળી':'peanut','मूंगफली':'peanut',
+ 'પનીર':'paneer','पनीर':'paneer','સોયા':'soy','सोया':'soy','સોયાબીન':'soybeans','सोयाबीन':'soybeans',
+ 'તલ':'sesame','तिल':'sesame','ઘઉં':'wheat','गेहूँ':'wheat','गेहूं':'wheat','ગ્લુટેન':'gluten','ग्लूटेन':'gluten',
+ 'દૂધની બનાવટો':'dairy','दुग्ध उत्पाद':'dairy','સૂકા મેવા':'nuts','मेवे':'nuts','શીંગદાણા':'peanut','मूँगफली':'peanut',
+ 'કાજુ':'cashew','काजू':'cashew','બદામ':'almond','बादाम':'almond','બટાટા':'potato','आलु':'potato',
  'ઢોકળા':'dhokla','ઢોકલા':'dhokla','ढोकला':'dhokla','ખીચડી':'khichdi','खिचड़ी':'khichdi','ખમણ':'khaman','દાળ':'dal','દાલ':'dal','दाल':'dal',
  'શાક':'shaak','सब्जी':'sabzi','सब्ज़ी':'sabzi','ફરસાણ':'farsan','ફરસાન':'farsan','ફरसान':'farsan','કઠોળ':'kathol','ભાત':'bhaat',
  'નાસ્તો':'nasta','नाश्ता':'nasta','નાસ્તા':'nasta',
@@ -58,7 +62,7 @@ export function toEnglishSearch(value){
  for(const [local,english] of Object.entries(searchWords).sort((a,b)=>b[0].length-a[0].length))replacePhrase(local,english);
  for(const [english,local] of reverse)replacePhrase(local,english);
  text=text.replace(/\s+/g,' ').trim();
- const names=[...new Set(['onion','garlic','milk','nuts','peanuts','potato',...reverse.map(([key])=>key).filter(key=>/^[a-z]+(?: [a-z]+){0,3}$/i.test(key))])].filter(name=>text.toLowerCase().includes(name.toLowerCase())).sort((a,b)=>b.length-a.length).map(escapeRegex).join('|');
+ const names=[...new Set(['onion','garlic','milk','nuts','peanuts','peanut','potato','soy','soybeans','sesame','gluten','wheat','dairy','cashew','almond','paneer',...reverse.map(([key])=>key).filter(key=>/^[a-z]+(?: [a-z]+){0,3}$/i.test(key))])].filter(name=>text.toLowerCase().includes(name.toLowerCase())).sort((a,b)=>b.length-a.length).map(escapeRegex).join('|');
  text=text.replace(new RegExp('\\b((?:'+names+')(?:\\s*(?:,|and)\\s*(?:'+names+'))*)\\s+WITHOUT_AFTER','gi'),'without $1');
  text=text.replace(/\b(\d+)\s+kids\s+for\b/g,'$1 kids').replace(/\b(\d+)\s+(adults|people)\s+for\b/g,'for $1 $2').replace(/\b(\d+)\s+minutes\s+(?:within|में|ની અંદર)/gi,'within $1 minutes');
  return text.replace(/\s+/g,' ').trim();

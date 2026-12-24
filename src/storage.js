@@ -25,9 +25,18 @@ export class KitchenStore {
       const current=this.rows.get(initial.id);const clean=current.mutation_id===initial.mutation_id?{...result.record,dirty:false}:{...current,version:result.record.version};
       await this.persist(clean);if(!this.active)return;this.rows.set(clean.id,clean);
     }
-    const incoming=await this.remote.read();if(!this.active)return;
-    for(const r of incoming){if(r.user_id!==this.userId)throw new Error('Unexpected account in sync response.');const local=this.rows.get(r.id);if(local?.dirty)continue;await this.persist({...r,dirty:false});if(!this.active)return;this.rows.set(r.id,{...r,dirty:false});}
-    this.status();this.onChange?.();
+    const incoming=await this.remote.read(this.rows);if(!this.active)return;
+    let changed=false;
+    for(const r of incoming){
+      if(r.user_id!==this.userId)throw new Error('Unexpected account in sync response.');
+      const local=this.rows.get(r.id);
+      if(local?.dirty||local?.version>=r.version)continue;
+      const next={...r,dirty:false};
+      await this.persist(next);if(!this.active)return;
+      if(this.rows.get(r.id)!==local)continue;
+      this.rows.set(r.id,next);changed=true;
+    }
+    this.status();if(changed)this.onChange?.();
   }
   async resolve(id,keepLocal){const remote=await this.remote.one(id);if(!this.active)return;const local=this.rows.get(id);if(!local)return;
     const row=keepLocal?{...local,version:remote?.version||0,mutation_id:crypto.randomUUID()}:remote?{...remote,dirty:false}:{...local,dirty:false,deleted_at:new Date().toISOString()};
@@ -46,9 +55,27 @@ export function supabaseRemote(client,userId,connection){
     const r=await fetch(connection.url+'/rest/v1/'+path,{method:body?'POST':'GET',headers:{apikey:connection.key,Authorization:'Bearer '+token,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(12000)});
     const result=await r.json();if(!r.ok)throw new Error(result.message||'Sync unavailable');return result;
   }
+  async function readPages(select){
+    const all=[];let cursor='';
+    for(;;){
+      const q=new URLSearchParams({select,user_id:'eq.'+userId,order:'id',limit:'500'});
+      if(cursor)q.set('id','gt.'+cursor);
+      const rows=await call('kkk_records?'+q);all.push(...rows);
+      if(rows.length<500)return all;
+      cursor=rows.at(-1).id;
+    }
+  }
   return {
     async write(row){return call('rpc/kkk_write_record',{p_id:row.id,p_kind:row.kind,p_payload:row.payload,p_expected_version:row.version,p_mutation_id:row.mutation_id,p_deleted:!!row.deleted_at});},
-    async read(){let cursor='',all=[];for(;;){const q=new URLSearchParams({select:'*',user_id:'eq.'+userId,order:'id',limit:'500'});if(cursor)q.set('id','gt.'+cursor);const rows=await call('kkk_records?'+q);all.push(...rows);if(rows.length<500)return all;cursor=rows.at(-1).id;}},
+    async read(known){
+      // Remote deletions are versioned tombstones. A version check avoids
+      // repeatedly transferring unchanged recipes, photos and meal history.
+      if(known?.size){
+        const versions=await readPages('id,version');
+        if(versions.every(r=>known.get(r.id)?.version===r.version))return [];
+      }
+      return readPages('*');
+    },
     async one(id){const rows=await call('kkk_records?'+new URLSearchParams({select:'*',user_id:'eq.'+userId,id:'eq.'+id,limit:'1'}));return rows[0]||null;}
   };
 }

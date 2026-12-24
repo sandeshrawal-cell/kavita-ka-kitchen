@@ -23,7 +23,7 @@ export function installFeatures(ctx){
   if(view==='insights')html=button('consumption','Record consumption')+button('portions','Record meal portions')+(ctx.party().mode==='home'?button('taste','Household tastes'):'');
   if(view==='family')html=button('taste','Household tastes');
   if(view==='settings'&&ctx.party().mode!=='home')html=button('capacity','Production capacity');
-  if(html){const target=main.querySelector('.discover-tools,.calendar-toolbar,.page-heading')||main.firstElementChild;target.insertAdjacentHTML('afterend',`<div class="feature-tools">${html}</div>`);}
+  if(html){const target=main.querySelector('.discover-tools,.calendar-toolbar,.page-heading')||main.firstElementChild;target.insertAdjacentHTML(view==='discover'?'beforeend':'afterend',`<div class="feature-tools">${html}</div>`);}
   if(view==='pantry')for(const row of main.querySelectorAll('.stock-row')){const id=row.querySelector('[data-id]')?.dataset.id;if(id)row.insertAdjacentHTML('beforeend',button('stock-log','Used / wasted',`data-id="${esc(id)}"`));}
   if(view==='insights'){
    const summary=consumptionSummary(ctx.store()?.get('consumption')||[]);

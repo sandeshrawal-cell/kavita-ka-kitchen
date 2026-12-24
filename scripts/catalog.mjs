@@ -5,7 +5,8 @@ import {extra} from '../catalog/extra.mjs';
 import {correctCategories} from '../catalog/categories.mjs';
 import {recipeLibrary,hasUnspecifiedComponents} from '../catalog/recipe-library.mjs';
 import {validateEntry,duplicates} from './validate-catalog.mjs';
-import {slug,norm,CATEGORIES,COMMON_SIDES,ROOTS,vegetarianText,recipeDietaryFacts} from '../src/core.js';
+import {reviewRecipes} from '../catalog/recipe-review.mjs';
+import {ingredientAllergens,slug,norm,CATEGORIES,COMMON_SIDES,ROOTS,vegetarianText,recipeDietaryFacts} from '../src/core.js';
 const root=new URL('../',import.meta.url);
 const source=await fs.readFile(new URL('data.js',root),'utf8');
 const box={window:{}};
@@ -76,8 +77,8 @@ for(const d of db.values()){
  if(d.categories.includes('Indian Sweets'))d.categories.push('Festival Food');
  if(d.categories.includes('Leftover Recipes'))d.leftoverUses=d.ingredients.filter(x=>/leftover|cooked|bread/.test(x));
  if(['rice','onepot'].includes(d.method))d.leftoverUses.push('cooked rice');
- correctCategories(d);
- const joined=d.ingredients.join(' ');d.allergens=[/milk|paneer|curd|cream|ghee|butter|cheese/.test(joined)&&'milk',/wheat|flour|semolina|bread|pav|pasta|noodles|bulgur/.test(joined)&&'gluten',/peanut/.test(joined)&&'peanut',/almond|cashew|pistachio|hazelnut/.test(joined)&&'tree nuts',/sesame|tahini/.test(joined)&&'sesame',/soy|tofu/.test(joined)&&'soy'].filter(Boolean);
+ correctCategories(d,fullRecipe);
+ d.allergens=ingredientAllergens(d.ingredients);
  if(!recipeMap.has(d.id)){
   const legacy=box.window.KKK_DATA.dishes.find(x=>x.baseName===d.name);
   const rough=d.ingredients.map(name=>({name,qty:spice.test(name)?2:/milk|water/.test(name)?300:160,unit:/milk|water|oil/.test(name)?'ml':'g',group:group(name),scale:spice.test(name)?'seasoning':'linear'}));
@@ -97,7 +98,8 @@ for(const file of (await fs.readdir(approvedDir)).filter(f=>f.endsWith('.json'))
   errors.push(...duplicates([...db.values()].map(dish=>({dish})).concat(entry)));
   if(errors.length)throw Error(errors.join('\n'));
   const d={...entry.dish,aliases:entry.aliases||[],dietaryFacts:recipeDietaryFacts(entry.recipe)};
-  correctCategories(d);
+  correctCategories(d,entry.recipe);
+  d.allergens=[...new Set([...(d.allergens||[]),...ingredientAllergens(d.ingredients)])];
   if(photos[d.id]?.status==='reviewed'){d.photo=photos[d.id];entry.recipe.photo=d.photo;}
   db.set(d.id,d);recipeMap.set(d.id,entry.recipe);
   for(const alias of entry.aliases||[]){const key=slug(alias);if((aliases[key]&&aliases[key]!==d.id)||(db.has(key)&&key!==d.id))throw Error('Alias collision: '+alias);aliases[key]=d.id;}
@@ -112,6 +114,8 @@ for(const file of (await fs.readdir(approvedDir)).filter(f=>f.endsWith('.json'))
  }
 }
 const searchTranslations=await Promise.all(['hi','gu'].map(async lang=>JSON.parse(await fs.readFile(new URL(`public/data/locales/${lang}-recipes.json`,root),'utf8'))));
+reviewRecipes(db,recipeMap,searchTranslations);
+for(const [i,lang] of ['hi','gu'].entries())await fs.writeFile(new URL(`public/data/locales/${lang}-recipes.json`,root),JSON.stringify(searchTranslations[i]));
 for(const d of db.values()){
  d.searchNames=[...new Set(searchTranslations.flatMap(dict=>[dict[d.name],...(d.aliases||[]).map(alias=>dict[alias])]).filter(Boolean))];
  d.searchIngredients=[...new Set(searchTranslations.flatMap(dict=>d.ingredients.map(name=>dict[name]).filter(Boolean)))];
@@ -131,7 +135,7 @@ for(const [alias,target] of Object.entries(aliases))if(alias!==target&&existingR
 }
 for(const [id,r] of recipeMap)await fs.writeFile(new URL(`public/data/recipes/${id}.json`,root),JSON.stringify(r));
 const counts={};for(const cat of CATEGORIES){const rows=all.filter(d=>d.categories.includes(cat));counts[cat]=rows.length;await fs.writeFile(new URL(`public/data/categories/${slug(cat)}.json`,root),JSON.stringify(rows));}
-await fs.writeFile(new URL('public/data/manifest.json',root),JSON.stringify({version:'3.2.3',photos:all.filter(d=>d.photo).length,total:all.length,completeRecipes:all.filter(d=>d.recipeStatus==='complete').length,categories:counts,cuisines:[...new Set(all.map(d=>d.cuisine))].sort(),featured:all.filter(d=>d.recipeStatus==='complete').sort((a,b)=>Number(!!b.photo)-Number(!!a.photo))}));
+await fs.writeFile(new URL('public/data/manifest.json',root),JSON.stringify({version:'4.0.0',photos:all.filter(d=>d.photo).length,total:all.length,completeRecipes:all.filter(d=>d.recipeStatus==='complete').length,categories:counts,cuisines:[...new Set(all.map(d=>d.cuisine))].sort(),featured:all.filter(d=>d.recipeStatus==='complete').sort((a,b)=>Number(!!b.photo)-Number(!!a.photo))}));
 const quote=s=>"'"+String(s).replaceAll("'","''")+"'";
 const sql=['-- Generated master catalogue. Existing private records are untouched.','begin;'];
 for(const d of all)sql.push(`insert into public.kkk_dishes(id,canonical_id,name,cuisine,categories,vegetarian,eggless,metadata,published) values(${quote(d.id)},${quote(d.canonicalId)},${quote(d.name)},${quote(d.cuisine)},array[${d.categories.map(quote).join(',')}],true,true,${quote(JSON.stringify(d))}::jsonb,true) on conflict(id) do update set name=excluded.name,cuisine=excluded.cuisine,categories=excluded.categories,metadata=excluded.metadata,published=true;`);

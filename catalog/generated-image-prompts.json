@@ -5675,5 +5675,13 @@
     "prompt": "Use case: photorealistic-natural. Asset: premium recipe catalogue photograph. Subject: Nachos Platter. A platter of golden corn chips layered with black beans and melted cheddar, topped with red tomato-onion-coriander salsa, green pickled jalapeno slices, chunky avocado and white sour-cream dollops. Show only the recipe ingredients, in their cooked form: plain corn tortilla chips, canned black beans, drained and rinsed, vegetarian cheddar, grated, tomato, red onion, pickled jalapeno, drained, avocado flesh, sour cream, lime juice, fresh coriander, ground cumin, olive oil, water, salt. Beautiful realistic freshly prepared food, natural window light, true edible textures, warm neutral background, square composition, one dish only. No text, logos, collage, people, meat, eggs or alcohol. Do not add unlisted vegetables or garnishes.",
     "method": "Built-in image generation",
     "reviewedAt": "2026-10-17"
+  },
+  "paneer-tikka": {
+    "prompt": "Single photorealistic editorial Indian food photograph, 3:2 landscape. Authentic Punjabi paneer tikka, thick ivory cottage cheese cubes coated in orange-red yogurt masala, realistic blistered browned and slightly charred edges. A few pieces of roasted green capsicum and red onion petals alternate with paneer on three slender wooden skewers neatly arranged on a warm off-white ceramic plate, a small dollop of bright mint chutney and one lemon wedge on the edge. Sunlit Indian home kitchen, natural window light coming from left, warm neutral linen surface, view slightly above from 40 degrees, crisp texture. Hero food in center safe for square crops. Captivating but natural and attainable. No curry, no letters, no decoration, no watermark, no hands.",
+    "reviewedAt": "2026-12-24"
+  },
+  "litti-chokha": {
+    "prompt": "Photorealistic high end food photograph in landscape format 3:2 for a recipe app. Traditional Bihar Litti Chokha vegetarian meal: browned, rustic, naturally cracked round baked whole wheat litti balls with a light shine of ghee, one broken in half showing crumbly spiced roasted gram flour sattu filling, beside rustic smoky mashed roasted eggplant and tomato chokha garnished with cilantro and onion. Brass thali, linen on warm stone, natural side lighting. Shot from 45 degrees, soft depth of field, crisp detail, intimate and appetizing. Keep the food near centre for square crops, include plate rim. No words, no labels, no hands, no watermark, no cutlery, no meat, no extra dishes.",
+    "reviewedAt": "2026-12-24"
   }
 }
