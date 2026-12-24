@@ -19,47 +19,153 @@ function feature(i){
  const d=items[i],saved=i===0&&plan;
  const data=`data-id="${esc(d.id)}" data-meal="${meal}" data-date="${date}"`;
  const link=`href="/recipe/${esc(d.id)}" data-action="recipe" ${data}`;
- return `<div class="plate-orbit"><a ${link} class="plated"><img src="${esc(d.photo.small||d.photo.src)}" srcset="${esc(d.photo.small||d.photo.src)} 600w, ${esc(d.photo.src)} 1200w" sizes="(max-width:600px) 48vw, 310px" fetchpriority="high" alt="${esc(d.name)}"></a></div>
+ return `<div class="plate-orbit"><a ${link} class="plated"><img src="${esc(d.photo.small||d.photo.src)}" srcset="${esc(d.photo.small||d.photo.src)} 600w, ${esc(d.photo.src)} 1200w" sizes="(max-width:600px) 48vw, 310px" fetchpriority="${i===current.index?'high':'low'}" alt="${esc(d.name)}"></a></div>
  <div class="supper-copy"><span class="supper-kicker">${saved?'Planned meal':'Fresh pick'} · ${meal}</span>
  <h2><a ${link}>${esc(d.name)}</a></h2>
  <div class="supper-meta"><span>${d.time} min</span> · <span>${servings} servings</span></div>
  <div class="supper-actions"><button data-action="cook-pick" ${data}>${current.resume===d.id?'Resume cooking':'Start cooking'} →</button>
  ${saved?`<button data-action="slot-view" data-id="${esc(saved._id)}">Edit meal</button>`:`<button data-action="single-plan" ${data}>+ Plan</button>`}</div></div>`;
 }
+const delay=5000;
+const preference='kkk-pause-dish-rotation';
+function savedPause(){
+ try{return localStorage.getItem(preference)==='1';}catch{return false;}
+}
+function rotationButton(){
+ return `<button type="button" class="rotation-toggle" aria-label="Pause dish rotation">
+ <svg width="44" height="44" viewBox="0 0 44 44" aria-hidden="true">
+  <circle cx="22" cy="22" r="19" class="rotation-track"/>
+  <circle cx="22" cy="22" r="19" class="rotation-fill" pathLength="1" transform="rotate(-90 22 22)"/>
+  <path class="pause-mark" d="M16 15h4v14h-4zm8 0h4v14h-4z"/>
+  <path class="play-mark" d="M17 14v16l13-8z"/>
+ </svg></button>`;
+}
 export function tableShowcase(data){
  const previous=current?.items[current.index]?.id;
  const index=data.key===current?.key?Math.max(0,data.items.findIndex(d=>d.id===previous)):0;
  current={...data,index};
+ const multiple=data.items.length>1;
+ // Stack the alternatives in one grid cell. The longest translated title sets
+ // the height up front, so changing slides never pushes the calendar down.
  return `<div class="serving-stage" role="region" aria-label="Meal ideas">
- <div class="serving-feature" aria-live="polite" aria-atomic="true">${feature(index)}</div>
- ${data.items.length>1?`<div class="tasting">
+ ${multiple?rotationButton():''}
+ <div class="serving-stack" aria-live="off">${data.items.map((_,i)=>`<div class="serving-feature" ${i===index?'':'inert'}>${feature(i)}</div>`).join('')}</div>
+ ${multiple?`<div class="tasting">
  <button data-shift="-1" aria-label="Previous dish">${icon.left}</button>
  ${data.items.map((d,i)=>`<button data-plate="${i}" aria-pressed="${i===index}" aria-label="${esc(d.name)}"><img alt="" src="${esc(d.photo.small||d.photo.src)}"></button>`).join('')}
- <button data-shift="1" aria-label="Next dish">${icon.right}</button></div>`:''}</div>`;
+ <button data-shift="1" aria-label="Next dish">${icon.right}</button></div>
+ <span class="dish-announcement" role="status" aria-atomic="true"></span>`:''}</div>`;
 }
-function select(stage,delta){
- if(!current||!delta)return;
- const size=current.items.length;
- current.index=(current.index+delta+size)%size;
- stage.style.setProperty('--turn',delta>0?'-32deg':'32deg');
- stage.querySelector('.serving-feature').innerHTML=feature(current.index);
- stage.querySelectorAll('[data-plate]').forEach((b,i)=>b.setAttribute('aria-pressed',String(i===current.index)));
-}
-let touch;
-document.addEventListener('click',e=>{
- const button=e.target.closest('.tasting button');
- if(button)select(button.closest('.serving-stage'),Number(button.dataset.shift)||Number(button.dataset.plate)-current.index);
-});
-document.addEventListener('touchstart',e=>{
- const stage=e.target.closest('.serving-stage');
- touch=stage&&e.touches.length===1?{stage,x:e.touches[0].clientX,y:e.touches[0].clientY}:null;
-},{passive:true});
-document.addEventListener('touchend',e=>{
- if(!touch)return;
- const {stage,x,y}=touch;touch=null;
- const dx=e.changedTouches[0].clientX-x,dy=e.changedTouches[0].clientY-y;
- if(Math.abs(dx)>46&&Math.abs(dx)>Math.abs(dy)*1.5&&stage.isConnected&&stage.querySelector('.tasting')){
-  if(e.cancelable)e.preventDefault();
-  select(stage,dx<0?1:-1);
+
+// A fresh interval follows every interruption. There is no catch-up when
+// returning from a recipe, a background tab, or a different page.
+export function rotationClock(advance,clock=globalThis){
+ let timer;
+ function stop(){
+  clock.clearTimeout(timer);
+  timer=undefined;
  }
-},{passive:false});
+ function restart(){
+  stop();
+  timer=clock.setTimeout(advance,delay);
+ }
+ return {restart,stop};
+}
+
+let unmount;
+export function mountTable(stage){
+ unmount?.();unmount=null;
+ const control=stage?.querySelector('.rotation-toggle');
+ if(!control)return;
+ const slides=stage.querySelectorAll('.serving-feature'),plates=stage.querySelectorAll('[data-plate]');
+ const notice=stage.querySelector('.dish-announcement'),ring=control.querySelector('.rotation-fill');
+ const motion=matchMedia('(prefers-reduced-motion: reduce)');
+ const reduced=()=>motion.matches||document.body.classList.contains('reduced-motion');
+ const dialog=document.querySelector('#dialog');
+ const events=new AbortController();
+ const listen=(target,type,fn,options={})=>target.addEventListener(type,fn,{...options,signal:events.signal});
+ let paused=savedPause()||reduced(),visible=!window.IntersectionObserver,hover=false,touch=null,progress;
+ const clock=rotationClock(()=>{if(canRun())select(1,true);else stop();});
+ function canRun(){
+  return !events.signal.aborted&&!paused&&visible&&stage.isConnected&&!document.hidden&&!dialog?.open&&!hover&&!touch&&
+   !stage.querySelector('.serving-feature :focus-visible, .tasting :focus-visible');
+ }
+ function stop(){
+  clock.stop();
+  progress?.cancel();progress=null;
+ }
+ function restart(){
+  stop();
+  if(!canRun())return;
+  if(!reduced())progress=ring.animate?.([{strokeDashoffset:1},{strokeDashoffset:0}],{duration:delay,fill:'forwards'});
+  clock.restart();
+ }
+ function updateControl(){
+  const label=paused?'Play dish rotation':'Pause dish rotation';
+  control.toggleAttribute('data-paused',paused);
+  control.setAttribute('aria-label',label);
+  control.title=label;
+  restart();
+ }
+ function select(delta,automatic=false){
+  const size=slides.length;
+  if(delta){
+   const before=current.index;
+   current.index=(before+delta+size)%size;
+   stage.style.setProperty('--turn',delta>0?'-38deg':'38deg');
+   slides[before].setAttribute('inert','');
+   slides[current.index].removeAttribute('inert');
+   plates[before].setAttribute('aria-pressed','false');
+   plates[current.index].setAttribute('aria-pressed','true');
+   if(!automatic)notice.textContent=current.items[current.index].name;
+  }
+  restart();
+ }
+ listen(control,'click',()=>{
+  paused=!paused;
+  try{if(paused)localStorage.setItem(preference,'1');else localStorage.removeItem(preference);}catch{}
+  updateControl();
+ });
+ listen(stage,'click',e=>{
+  const button=e.target.closest('.tasting button');
+  if(button)select(Number(button.dataset.shift)||Number(button.dataset.plate)-current.index);
+ });
+ // A stationary pointer above a newly mounted slide must not block the first change.
+ listen(stage,'pointermove',e=>{
+  if(e.pointerType!=='mouse')return;
+  const over=!control.contains(e.target);
+  if(hover!==over){hover=over;restart();}
+ });
+ listen(stage,'pointerleave',()=>{if(hover){hover=false;restart();}});
+ listen(stage,'focusin',restart);
+ listen(stage,'focusout',()=>queueMicrotask(()=>{if(!events.signal.aborted)restart();}));
+ listen(stage,'touchstart',e=>{
+  touch=e.touches.length===1?{x:e.touches[0].clientX,y:e.touches[0].clientY}:null;
+  stop();
+ },{passive:true});
+ listen(stage,'touchend',e=>{
+  const start=touch;touch=null;
+  if(start){
+   const dx=e.changedTouches[0].clientX-start.x,dy=e.changedTouches[0].clientY-start.y;
+   if(Math.abs(dx)>46&&Math.abs(dx)>Math.abs(dy)*1.5){
+    if(e.cancelable)e.preventDefault();
+    select(dx<0?1:-1);return;
+   }
+  }
+  restart();
+ },{passive:false});
+ listen(stage,'touchcancel',()=>{touch=null;restart();});
+ listen(document,'visibilitychange',restart);
+ listen(motion,'change',()=>{paused=savedPause()||reduced();updateControl();});
+ // Opening a dialog may not deliver pointerleave to the underlying slide.
+ const modals=new MutationObserver(()=>{if(dialog.open)hover=false;restart();});
+ if(dialog)modals.observe(dialog,{attributes:true,attributeFilter:['open']});
+ const viewport=window.IntersectionObserver&&new IntersectionObserver(entries=>{
+  const entry=entries[entries.length-1];
+  visible=entry.isIntersecting&&entry.intersectionRatio>=0.2;
+  restart();
+ },{threshold:0.2});
+ viewport?.observe(stage);
+ updateControl();
+ unmount=()=>{events.abort();modals.disconnect();viewport?.disconnect();stop();};
+}
