@@ -13,7 +13,7 @@
     "validate:batch": "node scripts/validate-catalog.mjs --batch"
   },
   "dependencies": {
-    "@supabase/supabase-js": "2.112.4"
+    "@supabase/supabase-js": "2.120.1"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.3.14",
