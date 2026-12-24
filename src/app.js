@@ -27,7 +27,7 @@ let recipeReturnURL=null;
 let proposalContext=null;
 const explicitFilters=new Set();
 let inspirationSignature='',inspirationIds=[],previewSignature='',previewId='';
-import {icon,tableShowcase} from './table.js';
+import {icon,tableShowcase,mountTable} from './table.js';
 let plateKey,plateChoices;
 const navs={today:'Home',discover:'Recipes',planner:'Meal plan',grocery:'Shopping list',combos:'My menus',pantry:'Pantry',family:'Family',insights:'Insights',settings:'Settings',more:'More'};
 const emoji=d=>d?.method==='coffee'?'☕':d?.method==='tea'?'🍵':d?.method==='blend'?'🥭':d?.method==='dessert'?'🍨':d?.method==='dal'?'🥣':d?.method==='flatbread'?'🫓':d?.method==='rice'?'🍚':d?.method==='assemble'?'🥗':'🍲';
@@ -282,6 +282,7 @@ function render(){
  if(user){$('#accountButton').dataset.nav='settings';delete $('#accountButton').dataset.action;}
  else{$('#accountButton').dataset.action='auth';delete $('#accountButton').dataset.nav;}
  $('#main').innerHTML=({today:renderToday,discover:renderDiscover,planner:renderPlanner,combos:renderCombos,pantry:renderPantry,family:renderFamily,insights:renderInsights,settings:renderSettings,more:renderMore,grocery:renderGroceryLoading,privacy:renderPrivacy,terms:renderTerms,'delete-account':renderDeletionPage}[currentView]||renderToday)();
+ mountTable($('.serving-stage'));
  if(currentView==='today'&&(progress||timers.length))$('#main').insertAdjacentHTML('afterbegin',`<button class="primary resume" data-action="resume-cooking">${progress?'Resume cooking':'Timers'}</button>`);updateSync();features?.decorate();if(currentView==='grocery')fillGrocery();
 }
 function heading(kicker,title,copy,actions=''){return `<div class="page-heading"><div><span class="eyebrow">${kicker}</span><h1>${title}</h1><p>${copy}</p></div>${actions}</div>`;}
