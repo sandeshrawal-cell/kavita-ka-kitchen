@@ -1,6 +1,11 @@
 export const VERSION = '4.0.0';
 export const MODES = {home:'Home Kitchen',office:'Corporate / Office',factory:'Factory / Canteen',event:'Wedding / Event'};
 export const MEALS = ['Breakfast','Lunch','Dinner'];
+export function suggestedMealForPlan(target,category,selected){
+  if(MEALS.includes(target))return target;
+  if(MEALS.includes(category))return category;
+  return (selected.length===1&&MEALS.find(meal=>selected[0]?.categories?.includes(meal)))||'Dinner';
+}
 export const CATEGORIES = ['Breakfast','Lunch','Dinner','Snacks','Street Food','Sabzi/Curries','Dal/Legumes','Rice','Breads','One-Pot Meals','Soups','Salads','Chaats','Sandwiches','Wraps','Desserts','Indian Sweets','Cakes & Bakes','Shakes','Smoothies','Juices','Mocktails','Coffee','Tea','Hot Drinks','Cold Drinks','Kids Meals','Lunchbox','Quick Meals','High Protein Vegetarian','Light Meals','Jain','No Onion-Garlic','Vrat/Fasting','Guest Menus','Party Food','Festival Food','Leftover Recipes'];
 export const norm = x => String(x ?? '').normalize('NFKC').trim().toLowerCase();
 export const slug = x => norm(x).replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');

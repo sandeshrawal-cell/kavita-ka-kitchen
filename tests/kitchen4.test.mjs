@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {eligible,parseSearch,planWeek,recommend,coordinatedMenu,scaleRecipe,quantity,MEALS} from '../src/core.js';
+import {eligible,parseSearch,planWeek,recommend,coordinatedMenu,scaleRecipe,quantity,MEALS,suggestedMealForPlan} from '../src/core.js';
 import {substitutes,shoppingList} from '../src/intelligence.js';
 import {saveCooking,readCooking} from '../src/cooking-session.js';
 import {methodBatch,stepAdjustments} from '../src/method-scale.js';
@@ -14,6 +14,13 @@ test('Hindi and Gujarati food rules work even with English controls',()=>{
 });
 const read=path=>JSON.parse(fs.readFileSync(new URL('../public/data/'+path+'.json',import.meta.url)));
 const dishes=read('all-dishes'),byId=id=>dishes.find(d=>d.id===id),party={mode:'home',adults:4},start='2026-12-28';
+test('the calendar honours a dinner search for dishes that also suit lunch',()=>{
+ const selected=[byId('corn-palak')],f=parseSearch('dinner for 2 kids');
+ assert.ok(selected[0].categories.includes('Lunch')&&selected[0].categories.includes('Dinner'));
+ assert.equal(suggestedMealForPlan(null,f.category,selected),'Dinner');
+ assert.equal(suggestedMealForPlan('Lunch',f.category,selected),'Lunch');
+ assert.equal(suggestedMealForPlan(null,'Any',selected),'Lunch');
+});
 test('no tagged allergen passes singular, plural, common synonym, or manual copy',()=>{
  for(const [word,tag] of [['peanut','peanut'],['peanuts','peanut'],['groundnut','peanut'],['milk','milk'],['dairy','milk'],['soy','soy'],['soya','soy'],['sesame','sesame'],['til','sesame'],['gluten','gluten'],['tree nuts','tree nuts']]){
   const tagged=dishes.filter(d=>d.allergens.includes(tag));assert.ok(tagged.length);
